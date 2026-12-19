@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit and acceptance tests (no network, no credentials)
+        run: python -B -m unittest discover -s tests -t . -v
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade build
+          python -m build --wheel --outdir dist
+      - name: Check the wheel ships the board CSS and notices
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          need = ["choir/board_style.css", "THIRD_PARTY_NOTICES.md", "LICENSE"]
+          missing = [n for n in need if not any(x.endswith(n) for x in names)]
+          assert not missing, f"wheel is missing {missing}"
+          print("wheel contents ok")
+          PY
+      - name: Clean install and offline demo
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/venv/bin/choir" --version
+          "$RUNNER_TEMP/venv/bin/choir" demo

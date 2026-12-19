@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tin-can-choir"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "A small local-first message bus that lets one builder run a crew of AI agents across their own subscriptions."
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]

@@ -5,19 +5,6 @@ installed machine-wide; `choir run` is a foreground process the user starts.
 
 The product name lives only in `choir/identity.py`.
 
-## Ownership (milestone 1)
-
-| Path | Owner |
-|---|---|
-| `choir/store.py`, `choir/bridge.py`, `choir/cli.py`, `choir/crew.py`, `choir/board.py`, `tests/test_store.py`, `tests/test_bridge.py`, `tests/test_cli.py` | engineer |
-| `choir/providers/*` (incl. `gateway.py`), `tests/test_providers.py`, `tests/test_gateways.py`, `tests/stubs/*` | engineer2 |
-| `choir/capabilities.py`, `tests/test_capabilities.py`, `tests/fixtures/capabilities/*`, `THIRD_PARTY_NOTICES.md` | specialist |
-| `README.md`, `docs/identity.md`, `choir/board_style.css` | muse |
-| `tests/acceptance/*` | review |
-| `pyproject.toml`, `choir/identity.py`, this file, git | producer |
-
-Do not edit another owner's files. Propose changes by mail to the producer.
-
 ## State directory
 
 `$CHOIR_HOME` or `./.choir/` in the project directory:

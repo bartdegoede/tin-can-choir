@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Fake Codex CLI for tests."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import MODE, CRASH_ERR, emit, log, slow  # noqa: E402
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    emit(["codex-cli 9.9.9"])
+if args == ["exec", "--help"]:
+    emit(["Run Codex non-interactively", "  -c, --config <key=value>",
+          "  -m, --model <MODEL>", "  --json  Print events to stdout as JSONL",
+          "  --dangerously-bypass-approvals-and-sandbox"])
+log(args)
+if MODE == "timeout":
+    slow()
+start = [{"type": "thread.started", "thread_id": "fake-thread"}, {"type": "turn.started"}]
+if MODE == "quota":
+    emit(start + [{"type": "error",
+                   "message": "You've hit your usage limit. Try again in 30 minutes."},
+                  {"type": "turn.failed", "error": {"message": "usage limit"}}], 1)
+if MODE == "auth":
+    emit(start + [{"type": "turn.failed",
+                   "error": {"message": "401 Unauthorized: not logged in"}}], 1)
+if MODE == "badflag":
+    emit([], 2, "error: unexpected argument '--effort' found")
+if MODE == "crash":
+    emit(start, 1, CRASH_ERR)
+if MODE == "garbage":
+    emit(["not json at all"], 0)
+emit(start + [{"type": "item.completed",
+               "item": {"id": "i0", "type": "reasoning", "text": "thinking"}},
+              {"type": "item.completed",
+               "item": {"id": "i1", "type": "agent_message", "text": "ack"}},
+              {"type": "turn.completed",
+               "usage": {"input_tokens": 20, "cached_input_tokens": 5, "output_tokens": 2}}])

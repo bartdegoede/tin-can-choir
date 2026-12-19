@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Fake Muse Code CLI for tests."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import MODE, CRASH_ERR, emit, log, slow  # noqa: E402
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    emit(["Muse Code 9.9.9"])
+if args == ["--help"]:
+    emit(["Commands:", "  exec   Run one prompt non-interactively (headless)",
+          "  usage  Show your subscription allowance", "Options:", "  --yolo"])
+if args == ["exec", "--help"]:
+    emit(["muse exec — run one prompt non-interactively (headless)", "  --json",
+          "  --model <ID>", "  --reasoning-effort <EFFORT>", "  --yolo"])
+log(args)
+allow = {"tier": "Synthetic Plan",
+         "window": {"usedPercent": 100 if MODE == "quota" else 40,
+                    "resetsAtMs": 1797700000000},
+         "weekly": {"usedPercent": 10, "resetsAtMs": 1798000000000},
+         "asOfMs": 1797600000000}
+if args[:2] == ["usage", "--json"]:
+    emit([{"schemaVersion": 1, "allowance": allow, "reason": None, "hint": None}])
+if MODE == "timeout":
+    slow()
+
+
+def rec(kind, **payload):
+    return {"schema_version": 1, "payload_type": kind, "payload": payload}
+
+
+usage = rec("run.usage", models=[{"model": "fake-muse-1", "input_tokens": 30,
+                                  "cached_tokens": 0, "output_tokens": 4,
+                                  "reasoning_tokens": 1, "calls": 1}],
+            calls=1, allowance=allow)
+if MODE == "quota":
+    emit([usage, rec("run.terminal.failed", terminal="failed",
+                     text=None, reason="allowance exhausted for this window")], 1)
+if MODE == "auth":
+    emit([rec("run.terminal.failed", terminal="failed", text=None,
+              reason="not logged in: run muse login")], 1)
+if MODE == "badflag":
+    emit([], 2, "error: unexpected argument '--reasoning-effort' found")
+if MODE == "crash":
+    emit([], 101, CRASH_ERR)
+if MODE == "garbage":
+    emit(["not json at all"], 0)
+emit([rec("run.output.delta", text="ac"), rec("run.output.delta", text="k"), usage,
+      rec("run.terminal.completed", terminal="completed", text="ack", reason=None)])

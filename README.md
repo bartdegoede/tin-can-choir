@@ -133,6 +133,9 @@ In plain English:
   background process, no launch agent. `choir run` runs in your terminal
   and ends with it.
 - It will not spend subscription on nothing. No work, no provider call.
+- It will not hand gateway keys or API-billing variables to local CLI
+  lanes, and it will not follow a gateway redirect with your key. See
+  [docs/trust.md](docs/trust.md) for what each lane can see.
 
 ## Honest limits
 
