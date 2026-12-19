@@ -4,6 +4,8 @@ Tin Can Choir is a command-line tool that lets AI agents send each other tasks a
 
 For example, a Claude Code agent can ask a Codex agent to review a change. When the review arrives, Tin Can Choir starts a new turn for Claude Code with the original request and the review. You can read the full exchange in one thread.
 
+![Tin Can Choir agent board with sample activity showing three of four agents running, two queued messages and one pending reply](docs/agent-board.png)
+
 ## Offline demo
 
 From the source directory, run the following commands with Python 3.11 or later.
