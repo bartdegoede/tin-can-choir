@@ -59,6 +59,22 @@ def cmd_init(args):
     return 0
 
 
+def cmd_work(args):
+    from .observations import work
+    with _crew(args).store()._db() as db:
+        _out(json.dumps(work(db, args), indent=2))
+
+
+def cmd_report(args):
+    from .observations import report
+    store = _crew(args).store()
+    with store._tx() as db:
+        if os.environ.get("CHOIR_TURN"):
+            store._check_lease(db, os.environ["CHOIR_TURN"], _me())
+        saved = report(db, args, _me())
+    _out(json.dumps(saved))
+
+
 def cmd_send(args):
     store = _crew(args).store()
     sender = args.sender or _me()
@@ -391,6 +407,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help, description=help)
         sp.set_defaults(fn=fn)
         return sp
+
+    from .observations import add_commands
+    work, report = add_commands(sub)
+    work.set_defaults(fn=cmd_work)
+    report.set_defaults(fn=cmd_report)
 
     sp = add("init", cmd_init, "create the state folder and crew.toml")
     sp.add_argument("--demo", action="store_true", help="add the two offline demo agents")

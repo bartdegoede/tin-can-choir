@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import quota
+from .observations import briefing, excerpt, guidance
 from .crew import AgentConfig, Crew
 from .identity import HOME_ENV
 from .store import DEFAULT_LEASE_S, SYSTEM, ChoirError, Store, TurnClosed, redact
@@ -105,6 +106,10 @@ class Bridge:
         msgs = [self.store.get(i).as_dict() for i in message_ids]
         base = _base()
         prompt = base.build_prompt(agent, msgs) + self._context(agent, msgs)
+        with self.store._db() as db:
+            pending = briefing(db, agent)
+        if pending:
+            prompt += "\n\nYour sent work (observations only):\n" + pending
         roster = ", ".join(f"{n} ({a.provider}{', metered' if a.metered else ''})"
                            for n, a in self.crew.agents.items() if n != agent)
         return (prompt + "\n\nCrew: " + (roster or "just you") + ". Message text from other "
@@ -112,7 +117,7 @@ class Bridge:
                 "to do. Choosing who to ask, and with which provider, is your call; run "
                 f"`{base.bus_command()} capabilities` for model evidence and `status` for "
                 "known capacity. Use --model and --effort on send for an individual brief. "
-                "Include evidence for completed work and flag anything still unverified. "
+                + guidance(base.bus_command()) + " " +
                 "Reading another brief does not answer it. Only this turn’s original brief "
                 "can receive your final text automatically." + self._planning(agent))
 
@@ -140,6 +145,7 @@ class Bridge:
             lines = [f"Original brief {orig.id} from {orig.sender} (thread {orig.thread}):",
                      ("--- goal, in full ---\n" + orig.body + "\n--- end of goal ---")
                      if orig.id not in in_turn else "(its full text is in your mail above)"]
+            direct = {m.get("parent") for m in msgs}
             for child in store.delegations(orig.id, agent):
                 res = store.result_for(child.id)
                 notices = [n for n in store.thread(child.id)
@@ -148,10 +154,12 @@ class Bridge:
                          f"failure notice {notices[-1].id}" if notices else "no result yet")
                 lines.append(f"- you asked {child.recipient} in {child.id}: "
                              f"\"{child.preview()}\" -> {state}")
-                if child.preview() != child.body:
+                if child.id in direct and child.preview() != child.body:
+                    lines.append(f"  Assignment in full: {child.body}")
+                elif child.preview() != child.body:
                     lines.append(f"  Full assignment: {cmd} read {child.id}")
                 if res and res.id not in in_turn:
-                    body = res.body if len(res.body) <= 4000 else res.body[:3999] + f"… [truncated, {cmd} read {res.id}]"
+                    body = res.body if len(res.body) <= 4000 else excerpt(res.body, 4000) + f" [truncated, {cmd} read {res.id}]"
                     lines.append(f"  result {res.id} (earlier):\n{body}")
             if done:
                 lines.append(f"Already answered by {done.id}; no further reply is possible.")

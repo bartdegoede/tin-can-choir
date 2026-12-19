@@ -12,6 +12,7 @@ import subprocess
 import time
 import uuid
 
+from .observations import excerpt
 from .store import SCHEMA, iso, post, utc_now
 
 
@@ -210,11 +211,23 @@ def wakeups(path):
 
 def history(db, msg, limit=10):
     """Keep the direct parent and original request even in long threads."""
-    rows = db.execute("""
+    pinned = {msg["thread"], msg["parent"]}
+    pinned.update(item["parent"] for item in msg.get("other_results", []))
+    pinned.discard(None)
+    marks = ",".join("?" for _ in pinned)
+    rows = db.execute(f"""
         SELECT m.rowid AS seq,m.id,m.sender,m.recipient,m.body,m.thread,m.parent
         FROM messages m JOIN deliveries d ON m.id=d.message_id
         WHERE m.thread=? AND m.id<>? AND (m.sender=? OR (m.recipient=? AND d.state='done'))
-        ORDER BY (m.id IN (?,?)) DESC,m.rowid DESC LIMIT ?""",
+        ORDER BY (m.id IN ({marks})) DESC,m.rowid DESC LIMIT ?""",
         (msg["thread"], msg["id"], msg["recipient"], msg["recipient"],
-         msg["thread"], msg["parent"], limit)).fetchall()
-    return sorted(map(dict, rows), key=lambda row: row["seq"])
+         *pinned, max(limit, len(pinned)) + 1)).fetchall()
+    trimmed = len(rows) > max(limit, len(pinned))
+    result = sorted(map(dict, rows[:-1] if trimmed else rows), key=lambda row: row["seq"])
+    for row in result:
+        if row["id"] not in pinned and len(row["body"]) > 1200:
+            row["body"] = excerpt(row["body"])
+            row["truncated"] = True
+    if trimmed:
+        result[0]["older_mail_omitted"] = True
+    return result

@@ -1,4 +1,10 @@
 """Describe recorded executions. No quality judgments, ranking or routing."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from .store import ChoirError, iso, utc_now
 
 
 def model_history(rows):
@@ -11,3 +17,156 @@ def model_history(rows):
         row = totals.setdefault(key, dict(provider=key[0], model=key[1], ok=0, failed=0, expired=0))
         row[state] += 1
     return list(totals.values())
+
+
+def excerpt(body, limit=1200):
+    """Retain both the lead and the tail, where caveats often appear."""
+    if len(body) <= limit:
+        return body
+    return body[:limit // 2] + "\n… [middle omitted] …\n" + body[-limit // 2:]
+
+
+def guidance(command, reporter=""):
+    by = f" --by {reporter}" if reporter else ""
+    return (
+        "Separate observations from conclusions. Point to reproducible evidence and flag gaps. "
+        "Distinguish owner decisions and necessary dependencies from assumptions and advice. "
+        "Cite the source of restrictions. Check scope against the original request. "
+        "For review, seek a counterexample. For QA, exercise the behavior. "
+        "When delegating, give the objective and how to check it. Before assigning more, "
+        "consider outstanding replies, repeated failures, review and integration queues. "
+        "Inspect live tools when available. Mention any remaining integration or verification. "
+        "No acknowledgment is needed for a settled exchange. "
+        f"Inspect local history with {command} work [--open | --id ID | --task TYPE]. "
+        f"Optionally attach a finding to a brief with {command} report ID{by} "
+        "--task TYPE --outcome WORD --evidence 'source or finding' [--related ID]. "
+        "Use related IDs for reassignments or corrections. Record consequential decisions "
+        "on the original assignment, including acceptance or outstanding review. Reports send no mail. "
+        "Use work --thread THREAD for related briefs and result IDs. "
+        "Treat reported claims as context, and inspect full evidence before relying on previews."
+    )
+
+
+def add_commands(sub):
+    work = sub.add_parser("work", help="Inspect brief history and agent reports")
+    work.add_argument("--open", action="store_true", help="briefs without a linked result")
+    work.add_argument("--id", help="a specific brief")
+    work.add_argument("--thread")
+    work.add_argument("--task")
+    work.add_argument("--agent", help="recipient")
+    work.add_argument("--limit", type=int, default=20)
+    work.add_argument("--offset", type=int, default=0)
+    report = sub.add_parser("report", help="Attach a local observation without waking anyone")
+    report.add_argument("id")
+    for name in ("task", "outcome", "evidence", "related"):
+        report.add_argument("--" + name)
+    return work, report
+
+
+def report(db, args, reporter):
+    if not any(x and x.strip() for x in (args.task, args.outcome, args.evidence, args.related)):
+        raise ChoirError("Give a task, outcome, evidence or related message.")
+    for mid in (args.id, args.related):
+        if mid is not None and not db.execute("SELECT 1 FROM messages WHERE id=?", (mid,)).fetchone():
+            raise ChoirError(f"Unknown message {mid}")
+    if args.related == args.id:
+        raise ChoirError("Choose a different related message.")
+    db.execute("INSERT INTO reports VALUES(?,?,?,?,?,?,?)",
+               (args.id, reporter, args.task, args.outcome, args.evidence, args.related, iso(utc_now())))
+    return {"message": args.id, "reporter": reporter}
+
+
+def seconds(start, end):
+    if not start or not end:
+        return None
+    return max(0, int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()))
+
+
+def work(db, args, receipts=(), exclude=None):
+    """Read only. A result is a response and says nothing about acceptance."""
+    if not 0 <= args.offset <= 2**63-1:
+        raise ChoirError("Choose a nonnegative offset.")
+    if not 1 <= args.limit <= 200:
+        raise ChoirError("Choose a limit from 1 to 200.")
+    clauses = ["1"] if args.id else [
+        "(m.kind='brief' OR m.created_at='' OR EXISTS(SELECT 1 FROM reports x WHERE x.message=m.id))"]
+    values = []
+    for column, value in (("m.id", args.id), ("m.thread", args.thread), ("m.recipient", args.agent)):
+        if value:
+            clauses.append(column + "=?")
+            values.append(value)
+    if args.open:
+        if exclude:
+            clauses.append("m.recipient<>?")
+            values.append(exclude)
+        clauses.append("r.id IS NULL AND m.kind='brief'")
+    if args.task:
+        clauses.append("EXISTS(SELECT 1 FROM reports x WHERE x.message=m.id AND x.task=?)")
+        values.append(args.task)
+    sql = """SELECT m.id,m.sender,m.recipient,m.thread,m.parent,m.created_at,m.kind,
+             d.state AS delivery,d.attempts AS failed_deliveries,r.id AS result,r.created_at AS replied,
+             a.model AS requested_model,a.effort AS requested_effort
+             FROM messages m JOIN deliveries d ON m.id=d.message_id
+             LEFT JOIN assignments a ON a.message=m.id
+             LEFT JOIN messages r ON r.parent=m.id AND r.kind='result'
+             WHERE """ + " AND ".join(clauses)
+    sql += " ORDER BY m.rowid " + ("ASC" if args.open else "DESC") + " LIMIT ? OFFSET ?"
+    rows = [dict(row) for row in db.execute(sql, (*values, args.limit + 1, args.offset))]
+    more = len(rows) > args.limit
+    rows = rows[:args.limit]
+    now = iso(utc_now())
+    by_id = {}
+    for row in rows:
+        mid = row["id"]
+        by_id[mid] = row
+        row["age_s"] = (seconds(row["created_at"], now)
+                        if not row["result"] and row["kind"] == "brief" else None)
+        row["time_to_reply_s"] = seconds(row["created_at"], row["replied"])
+        row["reports"] = [dict(r) for r in db.execute(
+            "SELECT reporter,task,outcome,evidence,related,created_at FROM reports "
+            "WHERE message=? ORDER BY rowid", (mid,))]
+        row["linked_from"] = [r[0] for r in db.execute(
+            "SELECT DISTINCT message FROM reports WHERE related=?", (mid,))]
+        row["runs"] = []
+    if by_id:
+        ids = ",".join("?" for _ in by_id)
+        # A picked-up brief can be read in another turn. Do not charge it that turn's usage.
+        for r in db.execute(f"""SELECT json_extract(t.message_ids,'$[0]') AS mid,
+                t.id,t.provider,t.model,t.state,t.started_at,t.ended_at,t.usage,f.kind AS failure
+                FROM turns t LEFT JOIN failures f ON f.turn_id=t.id
+                WHERE json_extract(t.message_ids,'$[0]') IN ({ids}) ORDER BY t.rowid""", tuple(by_id)):
+            run = dict(r)
+            run["usage"] = json.loads(run["usage"]) if run["usage"] else None
+            by_id[run.pop("mid")]["runs"].append(run)
+        for receipt in receipts:
+            if receipt.get("id") in by_id:
+                by_id[receipt["id"]]["runs"].append({k: receipt.get(k) for k in
+                    ("provider", "model", "effort", "code", "started", "at", "usage")})
+    for row in rows:
+        row["failed_runs"] = sum(run.get("state") in ("failed", "expired")
+                                 or run.get("code") not in (0, None) for run in row["runs"])
+    return dict(more=more, assignments=rows)
+
+
+def briefing(db, agent, limit=5, exclude=None):
+    """Small factual snapshot for the delegator, without unrelated message bodies."""
+    now = iso(utc_now())
+    rows = db.execute("""SELECT m.id,m.recipient,m.created_at,d.state,d.attempts
+        FROM messages m JOIN deliveries d ON m.id=d.message_id
+        WHERE m.kind='brief' AND m.sender=? AND m.recipient IS NOT ? AND NOT EXISTS
+        (SELECT 1 FROM messages r WHERE r.parent=m.id AND r.kind='result')
+        ORDER BY m.rowid""", (agent, exclude)).fetchall()
+    lines = []
+    if rows:
+        lines.append(f"{len(rows)} sent briefs without a linked result. Oldest first:")
+        for mid, recipient, at, state, failed in rows[:limit]:
+            age = seconds(at, now)
+            lines.append(f"{mid} to {recipient}, {age // 60 if age is not None else '?'}m, "
+                         f"delivery {state}, {failed} failed deliveries")
+    reports = db.execute("""SELECT x.message,x.reporter,x.outcome,x.related FROM reports x
+        JOIN messages m ON x.message=m.id WHERE m.sender=? AND (x.outcome IS NOT NULL
+        OR x.related IS NOT NULL) ORDER BY x.rowid DESC LIMIT ?""", (agent, limit)).fetchall()
+    for mid, reporter, outcome, related in reports:
+        lines.append(f"{mid} reported by {reporter}: {(outcome or '')[:80]}"
+                     + (f" (related {related})" if related else ""))
+    return "\n".join(lines)

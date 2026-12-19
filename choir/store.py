@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS failures(
     detail TEXT NOT NULL, reset_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS holds(
     agent TEXT PRIMARY KEY, failure_id TEXT, kind TEXT, reset_at TEXT, since TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reports(
+    message TEXT NOT NULL REFERENCES messages(id), reporter TEXT NOT NULL, task TEXT,
+    outcome TEXT, evidence TEXT, related TEXT REFERENCES messages(id), created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS reports_message ON reports(message);
 CREATE TABLE IF NOT EXISTS events(
     seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL,
     agent TEXT, turn_id TEXT, detail TEXT NOT NULL);

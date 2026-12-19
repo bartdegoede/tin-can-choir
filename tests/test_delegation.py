@@ -193,6 +193,20 @@ class Flow(DelegationCase):
         self.assertIn(a.id, p)
         self.assertIn(b.id, p)
 
+    def test_long_previous_result_has_tail_and_retrieval_path(self):
+        turn = self.store.claim_wake("lead")
+        a = self.store.send("lead", "reviewer", "first", parent=self.root.id)
+        b = self.store.send("lead", "helper", "x" * 300 + "FULL_ASSIGNMENT", parent=self.root.id)
+        self.store.complete_turn(turn.id, "waiting")
+        result = self.store.reply(a.id, "reviewer", "start" + "z" * 7000 + "EXCEPTION_AT_END")
+        self.store.complete_turn(self.store.claim_wake("lead").id, "waiting")
+        self.store.reply(b.id, "helper", "answer")
+        prompt = self.bridge._prompt("lead", self.store.claim_wake("lead").message_ids)
+        for text in (GOAL, "FULL_ASSIGNMENT", "EXCEPTION_AT_END", "middle omitted",
+                     "read " + result.id):
+            self.assertIn(text, prompt)
+        self.assertNotIn("z" * 5000, prompt)
+
     def test_fresh_brief_has_no_delegation_context(self):
         self.bridge.run_until_quiet()
         self.assertNotIn("Work you delegated", self.provider.calls[0].prompt)

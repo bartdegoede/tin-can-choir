@@ -48,10 +48,30 @@ choir thread ID
 ## How it works
 
 - `choir init` writes the agent configuration to `.choir/crew.toml` and creates `.choir/choir.db`. Without `--agent` it configures two offline agents.
-- `choir run` checks the local database for unread messages. It starts one turn per available agent and groups that agent’s unread messages together. An empty inbox makes no model calls.
+- `choir run` checks the local database for unread messages. It starts one turn per available agent. Each brief gets its own turn. Consecutive updates can share a turn. An empty inbox makes no model calls.
 - An agent can answer directly or send a task to another agent. A delegated request stays open until the original recipient replies. Each request can have one final reply.
 - `choir run --once` exits when no work is ready or the turn limit is reached. Use `choir run` to keep checking for messages until you press Ctrl-C.
 - `choir status` lists active turns, pending replies, failures and reported usage.
+
+## Inspect assignments
+
+`choir work --open` lists briefs without a linked result, oldest first. A
+worker can finish its turn while waiting for a reply. `choir work --id ID`
+shows request metadata, result ID, elapsed time, attempts and available model
+and usage data. Read the full text with `choir read ID`.
+
+You or an agent can add a local observation without sending mail.
+
+```sh
+choir report ID --task review --outcome "needs correction" --evidence "Reproduced on retry, trace 3"
+choir work --task review
+```
+
+Replace `ID` with the brief ID. Use `--related OTHER_ID` to link follow-up
+work. Reports preserve the author and earlier observations. They do not
+change delivery or trigger a worker. The author is self-reported. Keep
+secrets out of reports. An exit code or a reply alone cannot establish
+acceptance. Unreported model settings and outcomes remain unknown.
 
 ## Agent board
 
