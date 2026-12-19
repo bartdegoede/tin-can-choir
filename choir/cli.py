@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .identity import COMMAND, DEFAULT_HOME_DIRNAME, HOME_ENV, PRODUCT_NAME, TAGLINE
+from .identity import COMMAND, DEFAULT_HOME_DIRNAME, HOME_ENV, PRODUCT_NAME
 from .store import OPERATOR, ChoirError, Message, UnknownRecipient, AmbiguousRecipient
 
 
@@ -55,8 +55,7 @@ def cmd_init(args):
     crew = init_home(home, agents, force=args.force)
     _out(f"Created {home.name}/ with {len(crew.agents)} agent(s): "
          + ", ".join(f"{n} ({a.provider})" for n, a in crew.agents.items()))
-    _out(f"Edit {home.name}/crew.toml to add agents. Next: {COMMAND} send lead \"hello\" "
-         f"then {COMMAND} run --once")
+    _out(f"Agent settings: {home.name}/crew.toml")
     return 0
 
 
@@ -162,11 +161,9 @@ def cmd_run(args):
     bridge = Bridge(crew, crew.store(), timeout_s=args.timeout, on_event=_out)
     if args.once:
         n = bridge.run_until_quiet(max_turns=args.max_turns)
-        _out(f"quiet after {n} turn(s).")
+        _out(f"Turns started: {n}.")
         return 0
-    _out(f"{PRODUCT_NAME} bridge running for {len(crew.agents)} agent(s). Checks the local "
-         "ledger every few seconds; providers are called only when someone has mail. Ctrl-C "
-         "to stop.")
+    _out(f"Monitoring messages for {len(crew.agents)} agent(s). Press Ctrl-C to stop.")
     try:
         bridge.run_forever(poll_s=args.poll)
     except KeyboardInterrupt:
@@ -206,7 +203,7 @@ def _provider_names():
 
 
 def _detect(name, config=None):
-    """detect() for one provider, or an honest status when this build lacks it."""
+    """detect() for one provider, or a status report when this build lacks it."""
     from .bridge import default_provider_factory
     from .crew import AgentConfig
     try:
@@ -235,7 +232,7 @@ def cmd_providers(args):
     for s in rows:
         state = "available" if s.available else "not available"
         _out(f"{s.name:<11} {state}" + (f"  version {s.version}" if s.version else ""))
-        _out(f"            lane: {lane_label(s.name, s.features)[0]}")
+        _out(f"            access: {lane_label(s.name, s.features)[0]}")
         feats = [k for k, v in (s.features or {}).items() if v]
         if feats:
             _out(f"            features: {', '.join(feats)}")
@@ -321,8 +318,8 @@ def cmd_uninstall(args):
     return 0
 
 
-DEMO_BRIEF = ("Can you check when the porch light should go on tonight?\n"
-              "ask helper: what time is sundown on the street tonight?")
+DEMO_BRIEF = ("Check the installation instructions.\n"
+              "ask helper: Check the required Python version.")
 
 
 def cmd_demo(args):
@@ -336,19 +333,18 @@ def cmd_demo(args):
     step = iter(range(1, 100))
     say = lambda title: _out(f"\n[{next(step)}] {title}")
     try:
-        _out(f"{PRODUCT_NAME} demo. {TAGLINE}")
-        _out("Offline: no accounts, no network, no credentials. A throwaway crew in a temp "
-             "folder.")
+        _out(f"{PRODUCT_NAME} demo")
+        _out("Offline demo. Two simulated agents exchange messages in a temporary directory.")
         crew = init_home(home, DEMO_AGENTS)
         store = crew.store()
-        say("Crew: " + ", ".join(f"{n} ({a.provider})" for n, a in crew.agents.items()))
+        say("Agents: " + ", ".join(f"{n} ({a.provider})" for n, a in crew.agents.items()))
         say("You send a brief to lead")
         brief = store.send(OPERATOR, "lead", DEMO_BRIEF, key="demo-brief")
         _out(f"  {COMMAND} send lead \"...\"  ->  {brief.id}")
-        say("The bridge wakes whoever has mail (no mail, no call)")
+        say("Run agents with unread messages")
         bridge = Bridge(crew, store, timeout_s=60, on_event=lambda s: _out("  " + s))
         turns = bridge.run_until_quiet(max_turns=10)
-        _out(f"  quiet after {turns} turn(s)")
+        _out(f"  Turns started: {turns}")
         say("Your inbox (previews only)")
         mine = store.inbox(OPERATOR)
         for m in mine:
@@ -356,7 +352,7 @@ def cmd_demo(args):
         result = store.result_for(brief.id)
         if result is None:
             raise ChoirError("demo: lead did not reply; see `choir status` output below.")
-        say(f"Thread for {brief.id}, correlated by ID")
+        say(f"Thread for {brief.id}")
         for m in store.thread(brief.id):
             _out(f"  {m.id}  {m.sender} -> {m.recipient}  {m.kind}  parent={m.parent or '-'}")
             _out(f"      {m.preview()}")
@@ -364,8 +360,8 @@ def cmd_demo(args):
         _out("  " + render_text(snapshot(crew, store)).replace("\n", "\n  "))
         ok = all(m.state == "done" for m in store.thread(brief.id) if m.recipient != OPERATOR)
         say("Done" if ok else "Done, but some mail is still open (see status)")
-        _out(f"  Try it for real: {COMMAND} init --agent lead=claude --agent reviewer=codex"
-             " (see Quickstart in README.md)")
+        _out(f"  Configure Claude Code and Codex: {COMMAND} init --agent lead=claude --agent reviewer=codex"
+             " (see README.md)")
         return 0 if ok else 1
     finally:
         if old is None:
@@ -382,7 +378,7 @@ def cmd_demo(args):
 # --------------------------------------------------------------------------- parser
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog=COMMAND, description=f"{PRODUCT_NAME}: {TAGLINE}")
+    p = argparse.ArgumentParser(prog=COMMAND, description=f"{PRODUCT_NAME} sends tasks and replies between AI agents.")
     p.add_argument("--version", action="version", version=f"{COMMAND} {__version__}")
     p.add_argument("--home", help=f"state folder (default ${HOME_ENV} or ./{DEFAULT_HOME_DIRNAME})")
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -407,7 +403,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--from", dest="sender", help="sender (default $CHOIR_AGENT, else you)")
     sp.add_argument("--kind", choices=("brief", "note"), default="brief")
 
-    sp = add("reply", cmd_reply, "post the one result for a message")
+    sp = add("reply", cmd_reply, "send a reply to the original sender")
     sp.add_argument("id")
     sp.add_argument("body")
 
@@ -424,7 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("status", cmd_status, "agents, turns, unread, holds, failures, known capacity")
     sp.add_argument("--json", action="store_true")
 
-    sp = add("run", cmd_run, "the bridge: wake agents that have mail")
+    sp = add("run", cmd_run, "run agents with unread messages")
     sp.add_argument("--once", action="store_true", help="work through waiting mail, then exit")
     sp.add_argument("--max-turns", type=int, default=20, help="limit for --once (default 20)")
     sp.add_argument("--timeout", type=int, default=1800, help="seconds per turn (default 1800)")
@@ -437,17 +433,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
 
     sp = add("capabilities", cmd_capabilities,
-             "Prime Radiant model evidence next to your crew (fetch is opt-in)")
+             "show cached Prime Radiant data and local agent usage")
     sp.add_argument("action", nargs="?", choices=("fetch",))
     sp.add_argument("--json", action="store_true")
 
-    sp = add("demo", cmd_demo, "offline end-to-end run in a temp folder")
+    sp = add("demo", cmd_demo, "simulate an exchange in a temporary directory")
     sp.add_argument("--keep", action="store_true", help="keep the temp folder afterwards")
 
     sp = add("board", cmd_board, "activity and capacity view")
     sp.add_argument("--html", metavar="PATH", help="write a static HTML page")
 
-    sp = add("uninstall", cmd_uninstall, "show how to remove everything; --yes removes state")
+    sp = add("uninstall", cmd_uninstall, "preview or delete local project state")
     sp.add_argument("--yes", action="store_true")
     return p
 

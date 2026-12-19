@@ -1,4 +1,4 @@
-"""The ledger: messages, deliveries, turns and failures in one SQLite file.
+"""SQLite storage for messages, deliveries, turns and failures.
 
 Every rule in docs/architecture.md ("Rules") is enforced here so that the
 bridge, the CLI and any future front end share one behaviour.

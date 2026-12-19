@@ -2,7 +2,7 @@
 
 It only reads the local SQLite file to decide whether anyone has work. A
 provider is invoked only after ``claim_wake`` returned a turn holding at
-least one message, so an empty inbox never spends subscription capacity.
+least one message, so empty inboxes do not trigger model calls.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Tin Can Choir: a small local-first message bus for a crew of AI agents."""
+"""Tin Can Choir coordinates AI agents through a local message database."""
 
 import sys as _sys
 

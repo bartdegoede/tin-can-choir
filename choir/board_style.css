@@ -1,5 +1,5 @@
 /* Tin Can Choir — board page style.
- * Warm dusk palette (see docs/identity.md). System font stacks only;
+ * Board colors (see docs/identity.md). System font stacks only;
  * no webfont downloads. All text pairings clear WCAG AA (4.5:1). */
 
 :root {
@@ -52,7 +52,7 @@ code, .id {
   margin-bottom: 1rem;
 }
 
-/* An agent with a live turn: a green porch-light edge. */
+/* An agent with a live turn: green border. */
 .agent.running {
   border-left: 0.375rem solid var(--porch-green);
 }
@@ -68,9 +68,7 @@ code, .id {
   border-style: dashed;
 }
 
-/* Hand-painted METERED tag: spaced serif capitals in worn steel, hung
- * slightly crooked like a paper tag on a nail. Always used next to the
- * words "remote, metered", never as shape alone. */
+/* Display the metered label alongside the provider type. */
 .metered-tag {
   display: inline-block;
   font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
@@ -124,7 +122,7 @@ code, .id {
   font-weight: 700;
 }
 
-/* Capacity notes: quiet steel text, secondary to the ledger. */
+/* Capacity notes: secondary text. */
 .capacity {
   color: var(--steel);
   font-size: 0.875rem;
@@ -143,7 +141,7 @@ code, .id {
   color: var(--firefly);
 }
 
-/* Ledger tables: messages, turns, failures. */
+/* Activity tables: messages, turns, failures. */
 table {
   width: 100%;
   border-collapse: collapse;

@@ -89,10 +89,9 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
         "failures": [f.as_dict() for f in store.failures(limit=failures)],
         "late": store.events(limit=10, kind="late_complete"),
         "unknowns": [
-            "Remaining subscription capacity is not reported by any provider CLI here; "
-            "a quota failure is the first sign it ran out.",
-            "Usage is shown exactly as the provider reported it for a turn, or not at all.",
-            "A detected CLI does not prove that your account can use a given model.",
+            "Remaining subscription capacity is not reported in advance.",
+            "Usage is available only when the provider reports it.",
+            "CLI detection does not confirm access to a model.",
         ],
     }
 
@@ -106,26 +105,25 @@ def observed(snap: dict) -> dict:
 
 
 def render_text(snap: dict) -> str:
-    out = [f"{snap['product']} — crew in {snap['home']}/"]
+    out = [f"{snap['product']} — agents in {snap['home']}/"]
     for a in snap["agents"]:
         model = a["model"] or "CLI default"
         line = f"  {a['name']:<14} {a['provider']:<10} {a['state']:<8} unread {a['unread']}"
         if a["in_turn"]:
             line += f", in turn {a['in_turn']}"
-        out.append(line + f"   model: {model}   lane: {a['lane']}")
+        out.append(line + f"   model: {model}   access: {a['lane']}")
         if a["metered"]:
-            out.append("      each turn is billed by the gateway; used only because crew.toml "
-                       "assigns it, never as a fallback"
+            out.append("      Gateway billing applies per request"
                        + (f"; key read from ${a['api_key_env']}" if a.get("api_key_env") else ""))
         if a["lease_lapsed"]:
             out.append(f"      turn {a['running_turn']} lease expired at {a['lease_until']} with "
-                       "no report back (lost acknowledgment?). The next `choir run` marks it "
+                       "no result. The next `choir run` marks it "
                        "expired and returns its mail to unread.")
         elif a["running_turn"]:
             out.append(f"      running {a['running_turn']} (lease until {a['lease_until']})")
         if a["held"]:
             h = a["held"]
-            reset = f", provider said reset at {h['reset_at']}" if h.get("reset_at") else \
+            reset = f", reported reset time {h['reset_at']}" if h.get("reset_at") else \
                 ", no reset time reported"
             out.append(f"      HELD after {h['kind']} failure{reset}. "
                        f"Resume with: choir resume {a['name']}")
@@ -133,7 +131,7 @@ def render_text(snap: dict) -> str:
         out.append(f"      capacity: {a['capacity']}; last usage: {usage}")
     out.append(f"  you: {snap['you_unread']} unread (see `choir inbox you`)")
     if snap.get("open_briefs"):
-        out.append("Waiting for a final reply (the agent delegated and answers when ready):")
+        out.append("Waiting for a final reply:")
         for b in snap["open_briefs"][:8]:
             out.append(f"  {b['id']} {b['agent']} asked {', '.join(b['asked'])}: {b['preview']}")
     if snap["turns"]:
@@ -145,6 +143,8 @@ def render_text(snap: dict) -> str:
         out.append("Failures:")
         for f in snap["failures"][:5]:
             out.append(f"  {f['id']} {f['agent']} {f['kind']} turn {f['turn_id']}: {f['detail']}")
+    else:
+        out.append("No failures recorded.")
     for e in snap["late"][:3]:
         out.append(f"  late result for {e['turn_id']} ({e['agent']}): {e['detail']}")
     out.append("Not known:")
@@ -183,7 +183,7 @@ def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "
                     f'failure. Reset time: {e(h.get("reset_at") or "not reported")}. '
                     f'Resume with <code>choir resume {e(a["name"])}</code>.</p>')
         run = (f'<p class="running">Running turn <span class="id">{e(a["running_turn"])}</span>'
-               f" until {e(a['lease_until'])}</p>" if a["running_turn"] else "")
+               f" (lease expires {e(a['lease_until'])})</p>" if a["running_turn"] else "")
         usage = e(json.dumps(a["usage"])) if a["usage"] else NOT_REPORTED
         cards.append(
             f'<section class="{cls}"><h3>{e(a["name"])}{tag}</h3>'
@@ -210,17 +210,17 @@ def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "
 <style>{_css()}</style></head>
 <body><main class="board">
 <header><h1>{e(snap['product'])}</h1><p>{e(TAGLINE)}</p>
-<p>Static snapshot{(' taken ' + e(generated_at)) if generated_at else ''}. Run <code>choir board --html</code> again to refresh.</p></header>
-<h2>Crew</h2>
+<p>Snapshot{(' taken ' + e(generated_at)) if generated_at else ''}. Refresh with <code>choir board --html board.html</code>.</p></header>
+<h2>Agents</h2>
 {''.join(cards)}
-<p>Waiting for you: <span class="unread">{e(snap['you_unread'])} unread</span> (<code>choir inbox you</code>).</p>
+<p>Your inbox: <span class="unread">{e(snap['you_unread'])} unread</span> (<code>choir inbox you</code>).</p>
 <table><caption>Recent turns</caption>
 <thead><tr><th>Turn</th><th>Agent</th><th>State</th><th>Messages</th><th>Model (as reported)</th><th>Started</th></tr></thead>
 <tbody>{turn_rows}</tbody></table>
 <table><caption>Failures</caption>
 <thead><tr><th>ID</th><th>Agent</th><th>Kind</th><th>Turn</th><th>Detail</th><th>Reset</th></tr></thead>
 <tbody>{fail_rows}</tbody></table>
-<h2>What this page cannot tell you</h2><ul>{unknowns}</ul>
+<h2>Reporting limits</h2><ul>{unknowns}</ul>
 <footer class="credit">{_credit_html(credit)}</footer>
 </main></body></html>
 """

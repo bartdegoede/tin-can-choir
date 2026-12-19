@@ -1,9 +1,6 @@
-# Tin Can Choir — architecture contract (milestone 1)
+# Architecture
 
-Python 3.11+, standard library only. One SQLite file per crew. No daemon is
-installed machine-wide; `choir run` is a foreground process the user starts.
-
-The product name lives only in `choir/identity.py`.
+Tin Can Choir uses Python 3.11 or later and the standard library. Each project has a SQLite database. `choir run` runs in the foreground.
 
 ## State directory
 
@@ -39,7 +36,7 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
   `unsupported` | `timeout` | `crash`), detail (short, redacted), reset_at
   (nullable), created_at.
 
-### Rules (these are the regression tests)
+### Message delivery
 
 1. `send()` requires an exact registered recipient. Unknown → `UnknownRecipient`
    with suggestions; a name that matches more than one agent case-insensitively
@@ -55,30 +52,13 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
    to the running turn. When the turn completes `ok`, every message in the turn
    becomes `done`. So results the agent already picked up in a completed turn
    never cause another wake.
-6. A failed or expired turn returns its deliveries to `unread` (attempts+1),
-   records a failure, and posts a `notice` to each brief's sender naming the
-   failure kind and turn id. The bus does **not** start another turn for that
-   agent automatically after a `quota`/`auth`/`missing_cli`/`unsupported`
-   failure: the agent is `held` until `choir resume AGENT` or a new reset time
-   passes **and** a human/agent sends `choir resume`. No silent retries, no
-   model substitution.
+6. A failed or expired turn returns its deliveries to `unread`, increments the attempt count and notifies each sending agent. A quota, authentication, missing CLI or unsupported configuration error pauses the agent until `choir resume AGENT`. A reported reset time does not resume the agent.
 7. Expired lease (lost acknowledgment, crash, reconnect) → turn `expired`,
    deliveries back to `unread`, visible in `choir status`. A late
    `complete_turn` on an expired turn is rejected and recorded, not applied.
-8. Every result has exactly one return message: `choir reply ID` posts a
-   `result` with `parent=ID`, `thread` of the parent, recipient = parent's
-   sender. If a turn finishes `ok` without the agent replying to a brief in it,
-   the bridge posts the provider's final text as the reply to each unanswered
-   brief in that turn (marked `auto`). Never twice for one brief.
-   Exception: a brief the agent delegated (it sent a child brief with
-   `--parent` = that brief) is left open, `done` but unanswered, for the
-   agent's own later `choir reply`. When a result, notice or note about that
-   work wakes the agent, the prompt carries the original brief in full, what
-   was asked of whom and what came back, and the exact reply command. The
-   agent decides when to answer; the bus never answers for it, retries or
-   reroutes. `choir status` lists such briefs under "Waiting for a final reply".
+8. A request can have one result. `choir reply ID BODY` sends that result to the original sender with the same thread ID and `parent=ID`. For an unanswered request, the bridge uses the provider’s final text unless the agent delegated work with `--parent ID`. Delegation marks the incoming delivery `done` and keeps the request open. The next related result or failure notice includes the original request so the agent can decide when to reply. `choir status` lists open requests.
 
-### Clarifications (from acceptance review)
+### Delivery and failure handling
 
 - Constructor: `Store(path, agents)` where `agents` is the list of crew names.
   Tables are `messages`, `deliveries` (keyed by `message_id`), `turns`,
@@ -89,10 +69,9 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
   one, a single case-insensitive match is still rejected (`UnknownRecipient`
   with that name as the suggestion); two or more are `AmbiguousRecipient`.
 - An expired lease is recorded as failure kind `timeout` with a detail that
-  says the lease expired. It does not hold the agent; the work is claimed again
-  on the next wake.
+  says the lease expired. The work can run again unless it has reached the attempt limit.
 - `crash` and `timeout` do not hold the agent at once. Each one posts a notice
-  (so nothing is silent) and the work may be claimed again, up to
+  and the work may be claimed again, up to
   `MAX_ATTEMPTS` attempts per delivery; after that the agent is held like the
   other four kinds.
 - `choir status` is read-only and still shows a running turn whose lease has
@@ -104,8 +83,7 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
 
 ## Bridge (bridge.py)
 
-`choir run [--once]` loops over local SQLite only (cheap file checks; it never
-calls a provider to look at an empty inbox). For each idle agent with unread
+`choir run [--once]` checks SQLite for messages. For each idle agent with unread
 work: `claim_wake` → build prompt (full bodies of the turn's messages plus how
 to reply) → `provider.run_turn(...)` → `complete_turn` / `fail_turn`. Agents run
 concurrently (one thread per busy agent), one turn per agent at a time.
@@ -117,7 +95,7 @@ concurrently (one thread per busy agent), one turn per agent at a time.
 class ProviderStatus:
     name: str; available: bool; binary: str | None; version: str | None
     features: dict[str, bool]     # e.g. {"noninteractive": True, "json_usage": True}
-    notes: list[str]              # honest limits, plain English
+    notes: list[str]              # provider limitations
 
 @dataclass
 class TurnRequest:
@@ -145,7 +123,7 @@ def get_provider(name: str) -> Provider   # in choir/providers/__init__.py
 
 `offline` needs no credentials; it reads the prompt and replies
 deterministically (for the demo it calls `choir reply` itself through the env
-the bridge provides, like a real agent would).
+the bridge provides).
 
 ## Gateways (remote, metered) — choir/providers/gateway.py
 
@@ -153,8 +131,7 @@ Three providers share one OpenAI-compatible chat-completions transport
 (`urllib`, POST `{base_url}/chat/completions`): `openrouter` (default base
 `https://openrouter.ai/api/v1`), `vercel` (default base
 `https://ai-gateway.vercel.sh/v1`) and `gateway` (any OpenAI-compatible
-endpoint; `base_url` required). A gateway agent is always a deliberate user
-choice in `crew.toml`:
+endpoint; `base_url` required). A gateway agent is configured in `crew.toml`:
 
 ```toml
 [agents.scout]
@@ -165,9 +142,7 @@ api_key_env = "OPENROUTER_API_KEY" # NAME of an env var; never the key itself
 ```
 
 Rules:
-- G1 Never a fallback. No code path switches an agent to a gateway (or one
-  gateway to another) because a subscription lane failed. Agents/humans
-  re-address work themselves.
+- G1 Only an explicit request to a gateway agent triggers a call. Provider failures do not switch providers.
 - G2 Metered, remote lane is labelled: `detect()` sets
   `features["metered"]=True, features["remote"]=True`; subscription CLIs set
   both False. `choir status`, `providers`, `board` and `capabilities` show
@@ -175,8 +150,7 @@ Rules:
 - G3 Missing model, missing `api_key_env`, or the env var unset → `auth` /
   `unsupported` failure before any network call. A literal key in
   `crew.toml` (`api_key = ...`) is refused with a clear message.
-- G4 Secrets never leave the Authorization header: not in prompts, receipts,
-  failure detail, usage, logs, exceptions or the board. Failure details are
+- G4 The adapter sets the API key in the Authorization header. Failure details are
   redacted (the key value and any `Bearer …`/`sk-…` shaped token).
 - G5 HTTP 429 → `quota` with `reset_at` from `Retry-After` / reset headers if
   present; 401/403 → `auth`; 404/400 model errors → `unsupported`; timeouts →
@@ -191,9 +165,7 @@ Rules:
 Opt-in: `choir capabilities fetch` downloads Prime Radiant's JSON to
 `cache/capabilities.json` with fetch time and source version. `choir
 capabilities [--json]` shows the cached evidence joined with the local crew,
-detected providers, and recent observed usage/failures — evidence for agents,
-never a router. Offline: says no cache and how to fetch. Credit and links
-shown on every output.
+detected providers, and recent observed usage/failures — without changing provider settings. The output includes attribution and instructions for fetching missing data.
 
 ## CLI (cli.py)
 
@@ -203,7 +175,7 @@ choir send TO BODY [--thread T] [--parent ID] [--key K] [--from NAME]
 choir reply ID BODY
 choir inbox [AGENT]          previews only
 choir read ID                full message (counts as pickup only rule 5)
-choir thread ID              full correlated chain
+choir thread ID              full message thread
 choir status                 agents, turns, unread, held, failures, capacity notes
 choir run [--once]           the bridge
 choir resume AGENT

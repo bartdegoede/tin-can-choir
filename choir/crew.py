@@ -109,9 +109,8 @@ def load_crew(home: Path | None = None) -> Crew:
     home = home or find_home()
     path = home / CREW_FILE
     if not path.is_file():
-        raise ChoirError(f"No crew here yet. Run `choir init` (or `choir init --demo`) first; "
-                         f"looked for {path.name} in {home.name}/ and set {HOME_ENV} to point "
-                         "somewhere else.")
+        raise ChoirError(f"Missing {home.name}/{path.name}. Run `choir init` or set {HOME_ENV} "
+                         "to an existing configuration directory.")
     return parse_crew(path.read_text(encoding="utf-8"), home)
 
 
@@ -120,10 +119,9 @@ def _q(value: str) -> str:
 
 
 TEMPLATE_FOOTER = """
-# More agents: one table each. The name is the mail address.
-# provider = "claude" | "codex" | "muse" use the CLI you are already signed in to.
-# model and effort are optional; leave them out to use the CLI's own default.
-# The bus never picks or changes them; agents and you decide.
+# Define one table per agent. Use the table name as the message recipient.
+# The claude, codex and muse providers use the corresponding CLI login.
+# Omit model and effort to use the provider defaults.
 #
 # [agents.builder]
 # provider = "claude"
@@ -145,7 +143,7 @@ TEMPLATE_FOOTER = """
 
 
 def render_crew(agents: list[AgentConfig]) -> str:
-    lines = ["# Tin Can Choir crew. Each [agents.NAME] is one mail address.", ""]
+    lines = ["# Tin Can Choir agent configuration", ""]
     for a in agents:
         lines.append(f"[agents.{a.name}]")
         for k in BASE_KEYS:
