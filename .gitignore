@@ -7,3 +7,12 @@ dist/
 build/
 *.egg-info/
 .pytest_cache/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+.DS_Store
