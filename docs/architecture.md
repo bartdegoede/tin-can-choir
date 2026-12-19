@@ -10,7 +10,7 @@ The product name lives only in `choir/identity.py`.
 | Path | Owner |
 |---|---|
 | `choir/store.py`, `choir/bridge.py`, `choir/cli.py`, `choir/crew.py`, `choir/board.py`, `tests/test_store.py`, `tests/test_bridge.py`, `tests/test_cli.py` | engineer |
-| `choir/providers/*`, `tests/test_providers.py`, `tests/stubs/*` | engineer2 |
+| `choir/providers/*` (incl. `gateway.py`), `tests/test_providers.py`, `tests/test_gateways.py`, `tests/stubs/*` | engineer2 |
 | `choir/capabilities.py`, `tests/test_capabilities.py`, `tests/fixtures/capabilities/*`, `THIRD_PARTY_NOTICES.md` | specialist |
 | `README.md`, `docs/identity.md`, `choir/board_style.css` | muse |
 | `tests/acceptance/*` | review |
@@ -30,7 +30,7 @@ Do not edit another owner's files. Propose changes by mail to the producer.
 
 ```toml
 [agents.lead]
-provider = "offline"     # offline | claude | codex | muse
+provider = "offline"     # offline | claude | codex | muse | openrouter | vercel | gateway
 # model and effort are optional. Absent = the provider CLI default.
 # The bus never picks or substitutes these.
 workdir = "."
@@ -106,6 +106,7 @@ class TurnRequest:
     agent: str; prompt: str; workdir: str
     model: str | None; effort: str | None    # passed through only if set
     env: dict[str, str]; timeout_s: int
+    options: dict[str, str] = field(default_factory=dict)  # per-agent provider keys (gateways)
 
 @dataclass
 class Failure:
@@ -127,6 +128,45 @@ def get_provider(name: str) -> Provider   # in choir/providers/__init__.py
 `offline` needs no credentials; it reads the prompt and replies
 deterministically (for the demo it calls `choir reply` itself through the env
 the bridge provides, like a real agent would).
+
+## Gateways (remote, metered) — choir/providers/gateway.py
+
+Three providers share one OpenAI-compatible chat-completions transport
+(`urllib`, POST `{base_url}/chat/completions`): `openrouter` (default base
+`https://openrouter.ai/api/v1`), `vercel` (default base
+`https://ai-gateway.vercel.sh/v1`) and `gateway` (any OpenAI-compatible
+endpoint; `base_url` required). A gateway agent is always a deliberate user
+choice in `crew.toml`:
+
+```toml
+[agents.scout]
+provider = "openrouter"            # or vercel | gateway
+model = "vendor/model-id"          # required, passed through verbatim
+api_key_env = "OPENROUTER_API_KEY" # NAME of an env var; never the key itself
+# base_url = "https://..."         # required for gateway; optional override otherwise
+```
+
+Rules:
+- G1 Never a fallback. No code path switches an agent to a gateway (or one
+  gateway to another) because a subscription lane failed. Agents/humans
+  re-address work themselves.
+- G2 Metered, remote lane is labelled: `detect()` sets
+  `features["metered"]=True, features["remote"]=True`; subscription CLIs set
+  both False. `choir status`, `providers`, `board` and `capabilities` show
+  "remote, metered (billed by the gateway)" vs "local subscription".
+- G3 Missing model, missing `api_key_env`, or the env var unset → `auth` /
+  `unsupported` failure before any network call. A literal key in
+  `crew.toml` (`api_key = ...`) is refused with a clear message.
+- G4 Secrets never leave the Authorization header: not in prompts, receipts,
+  failure detail, usage, logs, exceptions or the board. Failure details are
+  redacted (the key value and any `Bearer …`/`sk-…` shaped token).
+- G5 HTTP 429 → `quota` with `reset_at` from `Retry-After` / reset headers if
+  present; 401/403 → `auth`; 404/400 model errors → `unsupported`; timeouts →
+  `timeout`; other → `crash`. Usage from the response `usage` object as
+  reported; `model` as reported by the response.
+- G6 Text-only: a gateway turn returns text; the bridge auto-posts it as the
+  reply (rule on auto replies). It has no tools, no workdir access.
+- Tests use a local `http.server` stub on 127.0.0.1 only. No real calls.
 
 ## Capabilities (capabilities.py)
 
