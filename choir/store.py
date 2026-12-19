@@ -197,6 +197,9 @@ class FailureRecord:
 class CompleteOutcome:
     turn: Turn
     auto_replies: list[Message] = field(default_factory=list)
+    # Briefs the agent delegated (sent a child brief with --parent) and so
+    # left open for its own later `reply`. Done, not unread, not answered.
+    left_open: list[str] = field(default_factory=list)
 
 
 def _msg(row: sqlite3.Row) -> Message:
@@ -332,6 +335,45 @@ class Store:
                              "ORDER BY m.created_at, m.rowid LIMIT 1", (brief_id,)).fetchone()
         return _msg(row) if row else None
 
+    def delegations(self, brief_id: str, agent: str) -> list[Message]:
+        """Briefs ``agent`` sent with ``--parent brief_id``, oldest first."""
+        with self._db() as db:
+            return [_msg(r) for r in db.execute(
+                _MSG_SELECT + "WHERE m.parent=? AND m.sender=? AND m.kind='brief' "
+                "ORDER BY m.created_at, m.rowid", (brief_id, agent))]
+
+    def original_for(self, message_id: str, agent: str, max_depth: int = 20) -> Message | None:
+        """The nearest brief addressed to ``agent`` up the parent chain of a message.
+
+        For a result or notice about a child brief the agent sent, this is the
+        brief the agent was originally asked to do.
+        """
+        mid, seen = self.get(message_id).parent, set()
+        while mid and mid not in seen and len(seen) < max_depth:
+            seen.add(mid)
+            try:
+                m = self.get(mid)
+            except NotFound:
+                return None
+            if m.kind == "brief" and m.recipient == agent and m.sender != SYSTEM:
+                return m
+            mid = m.parent
+        return None
+
+    def open_briefs(self, agent: str | None = None) -> list[Message]:
+        """Briefs read and delegated by their recipient that still have no result."""
+        sql = (_MSG_SELECT + "WHERE m.kind='brief' AND m.sender != ? AND d.state='done' "
+               "AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.parent=m.id AND r.kind='result') "
+               "AND EXISTS (SELECT 1 FROM messages c WHERE c.parent=m.id AND c.kind='brief' "
+               "AND c.sender=m.recipient) ")
+        args: list = [SYSTEM]
+        if agent:
+            sql += "AND m.recipient=? "
+            args.append(agent)
+        sql += "ORDER BY m.created_at, m.rowid"
+        with self._db() as db:
+            return [_msg(r) for r in db.execute(sql, args)]
+
     def reply(self, message_id: str, sender: str, body: str, *, auto: bool = False) -> Message:
         """The one result for a message (rule 8): parent=ID, same thread, to its sender."""
         parent = self.get(message_id)
@@ -462,6 +504,11 @@ class Store:
                       model: str | None = None, provider: str | None = None) -> CompleteOutcome:
         """Rule 5 + 8: mark every message in the turn done, auto-reply unanswered briefs.
 
+        A brief the agent delegated during the turn (it sent a child brief with
+        ``--parent`` = that brief) is not auto-answered: the agent has said it
+        is waiting on someone, so the brief stays open for the agent's own
+        ``reply`` when the result or a failure notice wakes it.
+
         A turn that already expired or failed is not changed; the late
         completion is recorded as an event and ``TurnClosed`` is raised (rule 7).
         """
@@ -494,6 +541,15 @@ class Store:
         for mid in turn.message_ids:
             msg = self.get(mid)
             if msg.kind != "brief" or msg.sender == SYSTEM or self.result_for(mid):
+                continue
+            asked = self.delegations(mid, turn.agent)
+            if asked:
+                outcome.left_open.append(mid)
+                with self._tx() as db:
+                    self._event(db, "left_open",
+                                f"{mid} left open for an explicit reply; waiting on "
+                                + ", ".join(f"{c.recipient} ({c.id})" for c in asked),
+                                turn.agent, turn_id)
                 continue
             try:
                 outcome.auto_replies.append(self.reply(mid, turn.agent, reply_text, auto=True))

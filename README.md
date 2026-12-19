@@ -15,6 +15,68 @@ tools you choose, such as a subscription you may already have or a
 pay-per-use provider you set up on purpose. Those providers have their own
 terms, limits and possible charges.
 
+## Quickstart: one goal, a lead and a reviewer
+
+You give one goal to a lead agent. The lead decides whether to ask a
+reviewer on another provider, waits for that answer, and then sends you one
+final answer. You do not pass messages between them.
+
+You need Python 3.11 or newer, the Claude Code CLI signed in to your own
+account (the lead), and the Codex CLI signed in to yours (the reviewer).
+Muse Code works as the reviewer too: use `reviewer=muse`. Run this inside a
+project folder that is a Git repository, because Codex expects one.
+
+```sh
+pip install -e /path/to/tin-can-choir     # once; may need the network
+cd your-project
+choir init --agent lead=claude --agent reviewer=codex
+choir providers                           # both CLIs should show as found
+choir send lead 'Read README.md and list the three steps a newcomer is most likely to trip on. Ask reviewer to check your list, then send me the final list.'
+choir run --once
+choir inbox you
+```
+
+`choir send` prints the ID of your goal, like `m_18f2...`. Call it `<ID>`.
+
+What to expect from `choir run --once`, which keeps going until nothing is
+waiting:
+
+1. `lead` wakes in Claude Code, reads your goal and sends `reviewer` a
+   request linked to `<ID>`. Its turn ends. Your goal stays open; nothing is
+   sent back to you yet.
+2. `reviewer` wakes in Codex. Its answer goes back to `lead`.
+3. `lead` wakes again with the review, your original goal in full, and the
+   exact command for the final answer. It sends you one reply to `<ID>`.
+
+`choir inbox you` then shows one result. `choir thread <ID>` shows the
+whole chain: your goal, the request to the reviewer, the review, and the
+final answer. Each turn uses your own subscription and that CLI's normal
+permission settings. The lead may also decide a review is not needed and
+answer at once; that choice is the agent's.
+
+If something goes wrong:
+
+- **The reviewer hits a usage limit or sign-in problem.** The reviewer is
+  held and nothing is retried elsewhere. The lead is woken with a notice and
+  your original goal. It decides whether to wait, ask someone else or
+  answer with what it has. When the reviewer's limit resets, run
+  `choir resume reviewer` and `choir run --once`.
+- **The lead hits a limit.** Your goal goes back to unread and the lead is
+  held. `choir status` shows why, and any reset time the provider gave. Run
+  `choir resume lead` and `choir run --once` later. Work it already handed
+  off is shown to it again, so it does not start over.
+- **The lead stopped without a final answer.** `choir status` lists your
+  goal under "Waiting for a final reply". Nudge it with
+  `choir send lead 'Please send your final answer now.' --kind note --parent <ID>`
+  and run `choir run --once`.
+- **An agent is missing or misnamed.** `choir providers` says which CLI was
+  not found. `choir status` shows every agent and its state.
+
+To stop, press Ctrl-C. To remove everything, see [Removal](#removal).
+No AI account yet? Start with the offline first run below.
+
+## How it works
+
 Two kids, two houses, one string pulled tight between tin cans at dusk. One
 whispers, the other listens, and the line carries the message both ways.
 
@@ -29,7 +91,7 @@ spends your subscription checking empty inboxes.
 
 Project home: [tincanchoir.com](https://tincanchoir.com/)
 
-## The ten-minute first run
+## The ten-minute first run (offline)
 
 You need Python 3.11 or newer and nothing else. No account, no credentials,
 no network, and nothing to install for this first step.
@@ -111,25 +173,8 @@ What each step does:
 - `choir board --html board.html` writes a single static page you can open
   in any browser: activity, unread work, failures, and capacity.
 
-Real work needs an agent on a real lane. Set one up as described in the
-next section, then send it a first real job. This one is the free,
-simulated shirt fundraiser from
-[tincanchoir.com/#try](https://tincanchoir.com/#try):
-
-```sh
-# after setting [agents.lead] provider = "claude" (or "codex" or "muse")
-choir send lead '30 shirts cost $8 each plus $40 setup. What price per shirt raises $200 after costs? Show the math.'
-choir run --once
-choir inbox you
-```
-
-Keep the single quotes. Inside double quotes, your shell would treat `$8`
-and `$40` as variables and send the question with the dollar amounts
-missing. The answer should come back as $16 per shirt: costs are
-30 × $8 + $40 = $280, the goal is $280 + $200 = $480, and $480 ÷ 30 = $16.
-
-That turn runs under your own provider subscription and its normal
-permission settings.
+For a first real job with a known right answer, try the simulated shirt
+fundraiser in [docs/first-real-job.md](docs/first-real-job.md).
 
 ## Real provider setup: Claude Code, Codex, Muse Code
 

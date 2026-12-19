@@ -70,6 +70,13 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
    sender. If a turn finishes `ok` without the agent replying to a brief in it,
    the bridge posts the provider's final text as the reply to each unanswered
    brief in that turn (marked `auto`). Never twice for one brief.
+   Exception: a brief the agent delegated (it sent a child brief with
+   `--parent` = that brief) is left open, `done` but unanswered, for the
+   agent's own later `choir reply`. When a result, notice or note about that
+   work wakes the agent, the prompt carries the original brief in full, what
+   was asked of whom and what came back, and the exact reply command. The
+   agent decides when to answer; the bus never answers for it, retries or
+   reroutes. `choir status` lists such briefs under "Waiting for a final reply".
 
 ### Clarifications (from acceptance review)
 

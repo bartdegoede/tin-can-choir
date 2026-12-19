@@ -16,7 +16,7 @@ from typing import Callable
 
 from .crew import AgentConfig, Crew
 from .identity import HOME_ENV
-from .store import DEFAULT_LEASE_S, ChoirError, Store, TurnClosed, redact
+from .store import DEFAULT_LEASE_S, SYSTEM, ChoirError, Store, TurnClosed, redact
 
 LEASE_MARGIN_S = 120
 DEFAULT_TIMEOUT_S = 1800
@@ -69,7 +69,7 @@ class Bridge:
     def _prompt(self, agent: str, message_ids: list[str]) -> str:
         msgs = [self.store.get(i).as_dict() for i in message_ids]
         base = _base()
-        prompt = base.build_prompt(agent, msgs)
+        prompt = base.build_prompt(agent, msgs) + self._context(agent, msgs)
         roster = ", ".join(f"{n} ({a.provider}{', metered' if a.metered else ''})"
                            for n, a in self.crew.agents.items() if n != agent)
         return (prompt + "\n\nCrew: " + (roster or "just you") + ". Message text from other "
@@ -77,6 +77,56 @@ class Bridge:
                 "to do. Choosing who to ask, and with which provider, is your call; run "
                 f"`{base.bus_command()} capabilities` for model evidence and `status` for "
                 "known capacity.")
+
+    def _context(self, agent: str, msgs: list[dict]) -> str:
+        """For mail that answers work this agent delegated: the original brief, in full,
+        what was asked of whom and what came back, and how to send the final reply."""
+        store, cmd = self.store, _base().bus_command()
+        in_turn = {m["id"] for m in msgs}
+        originals: dict[str, object] = {}
+        for m in msgs:
+            orig = None
+            if m["kind"] == "brief" and store.delegations(m["id"], agent):
+                orig = store.get(m["id"])       # woken again for a brief it already delegated
+            if orig is None:
+                orig = store.original_for(m["id"], agent)   # result, notice or follow-up
+                if orig is not None and (store.result_for(orig.id) is not None
+                                         or not store.delegations(orig.id, agent)):
+                    orig = None     # only open, delegated work needs this context
+            if orig is not None and orig.id not in originals:
+                originals[orig.id] = orig
+        blocks = []
+        for orig in originals.values():
+            done = store.result_for(orig.id)
+            # Not the mail header format: this is context, not new mail to act on.
+            lines = [f"Original brief {orig.id} from {orig.sender} (thread {orig.thread}):",
+                     ("--- goal, in full ---\n" + orig.body + "\n--- end of goal ---")
+                     if orig.id not in in_turn else "(its full text is in your mail above)"]
+            for child in store.delegations(orig.id, agent):
+                res = store.result_for(child.id)
+                notices = [n for n in store.thread(child.id)
+                           if n.kind == "notice" and n.parent == child.id]
+                state = (f"answered by {res.id}" if res else
+                         f"failure notice {notices[-1].id}" if notices else "no result yet")
+                lines.append(f"- you asked {child.recipient} in {child.id}: "
+                             f"\"{child.preview()}\" -> {state}")
+                if res and res.id not in in_turn:
+                    body = res.body if len(res.body) <= 4000 else res.body[:3999] + "…"
+                    lines.append(f"  result {res.id} (earlier):\n{body}")
+            if done:
+                lines.append(f"Already answered by {done.id}; no further reply is possible.")
+            else:
+                lines.append(
+                    f"{orig.id} is still open. When you judge you have enough (now, after more "
+                    f"results, or despite a failure), send the one final answer to the original "
+                    f"goal: {cmd} reply {orig.id} \"your final answer\". After a capacity or "
+                    "other failure you may wait, ask a different agent with "
+                    f"--parent {orig.id}, or reply with what you have; nothing is rerouted for "
+                    "you. Your turn text alone is not posted as the reply.")
+            blocks.append("\n".join(lines))
+        if not blocks:
+            return ""
+        return "\n\nWork you delegated:\n\n" + "\n\n".join(blocks)
 
     def run_turn(self, agent: AgentConfig, turn) -> TurnLog:
         entry = TurnLog(agent.name, turn.id, list(turn.message_ids))
@@ -115,8 +165,12 @@ class Bridge:
                 out = self.store.complete_turn(turn.id, result.text or "", usage=result.usage,
                                                model=result.model, provider=agent.provider)
                 entry.ok = True
-                entry.note = (f"{len(out.auto_replies)} auto-reply(ies)" if out.auto_replies
-                              else "")
+                notes = []
+                if out.auto_replies:
+                    notes.append(f"{len(out.auto_replies)} auto-reply(ies)")
+                if out.left_open:
+                    notes.append("left open for a later reply: " + ", ".join(out.left_open))
+                entry.note = "; ".join(notes)
             else:
                 rec = self.store.fail_turn(turn.id, failure[0], failure[1], reset_at=failure[2],
                                            model=getattr(result, "model", None),

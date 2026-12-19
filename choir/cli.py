@@ -364,7 +364,8 @@ def cmd_demo(args):
         _out("  " + render_text(snapshot(crew, store)).replace("\n", "\n  "))
         ok = all(m.state == "done" for m in store.thread(brief.id) if m.recipient != OPERATOR)
         say("Done" if ok else "Done, but some mail is still open (see status)")
-        _out(f"  Try it for real: {COMMAND} init --agent lead=claude --agent helper=codex")
+        _out(f"  Try it for real: {COMMAND} init --agent lead=claude --agent reviewer=codex"
+             " (see Quickstart in README.md)")
         return 0 if ok else 1
     finally:
         if old is None:

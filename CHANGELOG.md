@@ -4,6 +4,14 @@
 
 First usable local-first slice.
 
+- A lead can delegate and answer later. If an agent sends a child brief with
+  `--parent` = the brief it was given, that brief is no longer auto-answered
+  with the turn's text ("waiting"). It stays open, without being unread or
+  busy, until the agent sends `choir reply`. The result or failure notice
+  that wakes the lead carries the original goal in full, the linked
+  requests and results, and the reply command. `choir status` lists open
+  briefs. The README now starts with a lead-and-reviewer quickstart.
+
 - Mail bus in one SQLite file per project: briefs, results and notes with
   IDs, parents and threads; previews in the inbox and a full read counted as
   pickup; one result per brief; idempotent sends; leases that expire

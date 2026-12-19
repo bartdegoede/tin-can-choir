@@ -81,6 +81,10 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
         "home": crew.home.name,
         "agents": agents,
         "you_unread": you.get("unread", 0),
+        "open_briefs": [{"id": m.id, "agent": m.recipient, "sender": m.sender,
+                         "preview": m.preview(),
+                         "asked": [c.recipient for c in store.delegations(m.id, m.recipient)]}
+                        for m in store.open_briefs()],
         "turns": [t.as_dict() for t in store.turns(limit=turns)],
         "failures": [f.as_dict() for f in store.failures(limit=failures)],
         "late": store.events(limit=10, kind="late_complete"),
@@ -128,6 +132,10 @@ def render_text(snap: dict) -> str:
         usage = json.dumps(a["usage"]) if a["usage"] else NOT_REPORTED
         out.append(f"      capacity: {a['capacity']}; last usage: {usage}")
     out.append(f"  you: {snap['you_unread']} unread (see `choir inbox you`)")
+    if snap.get("open_briefs"):
+        out.append("Waiting for a final reply (the agent delegated and answers when ready):")
+        for b in snap["open_briefs"][:8]:
+            out.append(f"  {b['id']} {b['agent']} asked {', '.join(b['asked'])}: {b['preview']}")
     if snap["turns"]:
         out.append("Recent turns:")
         for t in snap["turns"][:8]:

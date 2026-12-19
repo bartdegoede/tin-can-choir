@@ -135,7 +135,11 @@ def build_prompt(agent: str, messages: list[dict], command: str | None = None) -
         f"- Read a full message or thread: {cmd} read ID / {cmd} thread ID\n"
         f"- See who is on the crew and what capacity is known: {cmd} status\n"
         "If you cannot run commands, finish with your answer as plain text; "
-        "it will be delivered as your reply. One reply per brief."
+        "it will be delivered as your reply. One reply per brief.\n"
+        "If you ask another agent with --parent MESSAGE_ID and do not reply yourself, "
+        "that brief stays open: your turn text is not posted. You are woken again when "
+        "their result or a failure notice arrives, and then you decide when to send "
+        f"the one final {cmd} reply MESSAGE_ID."
     )
 
 
