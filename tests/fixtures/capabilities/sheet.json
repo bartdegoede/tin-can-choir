@@ -1,0 +1,21 @@
+{
+  "generated_at": "2026-01-01T00:00:00Z",
+  "schema_version": 1,
+  "taxonomy_version": "test",
+  "aliases": {"anthropic/pretend-old": "anthropic/pretend-can"},
+  "models": {
+    "anthropic/pretend-can": {
+      "name": "Pretend Can",
+      "domains": {"writing_creative": "C", "software_eng": "A"},
+      "execution": {"vision_docs": "B"},
+      "confidence": "thin",
+      "provisional_domains": ["software_eng"],
+      "qualitative_domains": ["writing_creative"],
+      "traits": {"cost_tier": "toy"},
+      "sources_summary": ["Imaginary test"],
+      "graded_effort": "ignore",
+      "recommended_efforts": {"software_eng": "ignore"}
+    },
+    "openai/pretend-star": {"domains": {"software_eng": "S"}}
+  }
+}
