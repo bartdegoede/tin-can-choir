@@ -12,6 +12,8 @@ It runs on your machine, on top of the AI subscriptions you already pay for.
 It never picks models for you, never retries behind your back, and never
 spends your subscription checking empty inboxes.
 
+Project home: [tincanchoir.com](https://tincanchoir.com/)
+
 ## The ten-minute first run
 
 You need Python 3.11 or newer and nothing else. No credentials, no accounts,
@@ -32,12 +34,17 @@ choir demo
 wakes an offline worker, gets a correlated result back, and prints each step.
 Read the output; it shows the whole shape of the product.
 
-Then try the real loop in your own project folder:
+Then try an offline exchange inside one of your own project folders. The
+two agents that `choir init` creates, `lead` and `helper`, use the built-in
+offline lane: they need no credentials and do not read your files. The
+offline worker simply confirms what it received, so you can see the whole
+round trip before any subscription is involved.
 
 ```sh
 choir init
-choir send lead "Summarize this folder in five lines"
-choir run
+choir send lead "Hello, can you hear me?"
+choir run --once
+choir inbox you
 choir thread <ID>
 choir status
 choir board --html board.html
@@ -46,19 +53,40 @@ choir board --html board.html
 What each step does:
 
 - `choir init` creates a `.choir/` folder holding your crew list and a
-  small local database. Nothing leaves your machine.
+  small local database. Nothing leaves your machine. The folder carries its
+  own `.gitignore`, so it is never committed by accident.
 - `choir send lead "..."` writes an addressed brief to the agent named
-  `lead`. The name must match your crew list exactly; a wrong name gets an
-  error with suggestions, never a silent reroute.
-- `choir run` wakes every agent that has unread work, runs one turn each,
-  and records the results. It is a foreground process: it runs while you
-  watch and stops when you stop it.
-- `choir thread <ID>` shows the full chain of a message: the brief, the
-  turn that handled it, and the result that came back.
-- `choir status` shows agents, running turns, unread work, held agents,
-  failures, and capacity notes.
+  `lead` and prints its ID, for example
+  `sent m_18f2... to lead (thread m_18f2...)`. The name must match your
+  crew list exactly; a wrong name gets an error with suggestions, never a
+  silent reroute.
+- `choir run --once` wakes every agent that has unread work, runs one turn
+  each, records the results, and exits once nothing is waiting. Without
+  `--once`, `choir run` stays in the foreground and keeps watching for new
+  mail until you stop it.
+- `choir inbox you` shows the reply that came back to you. For the offline
+  lane it reads: `lead (offline) received m_18f2... from you: "Hello, can
+  you hear me?"`.
+- `choir thread <ID>` takes the ID that `choir send` printed and shows the
+  full chain: the brief, its status, and the result that answered it.
+- `choir status` shows agents, their lanes, running turns, unread work,
+  held agents, failures, and capacity notes.
 - `choir board --html board.html` writes a single static page you can open
   in any browser: activity, unread work, failures, and capacity.
+
+Real work, such as reading and summarizing the files in your folder, needs
+an agent on a real lane. Set one up as described in the next section, then
+send it a real brief:
+
+```sh
+# after setting [agents.lead] provider = "claude" (or "codex" or "muse")
+choir send lead "Summarize this folder in five lines"
+choir run --once
+choir inbox you
+```
+
+That turn runs under your own provider subscription and its normal
+permission settings.
 
 ## Real provider setup: Claude Code, Codex, Muse Code
 
