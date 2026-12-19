@@ -39,8 +39,9 @@ jobs:
           PY
       - name: Clean install and offline demo
         run: |
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
-          cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/venv/bin/choir" --version
-          "$RUNNER_TEMP/venv/bin/choir" demo
+          T="$(mktemp -d)"
+          python -m venv "$T/venv"
+          "$T/venv/bin/pip" install dist/*.whl
+          cd "$T"
+          "$T/venv/bin/choir" --version
+          "$T/venv/bin/choir" demo
