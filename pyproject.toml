@@ -11,6 +11,12 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
+keywords = ["ai-agents", "cli", "sqlite"]
+
+[project.urls]
+Homepage = "https://tincanchoir.com/"
+Repository = "https://github.com/reluctantfuturist/tin-can-choir"
+Issues = "https://github.com/reluctantfuturist/tin-can-choir/issues"
 
 [project.scripts]
 choir = "choir.cli:main"
