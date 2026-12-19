@@ -43,10 +43,10 @@ one signed-in account per provider for a project. The same reading applies
 to all agents on that provider. Do not add their percentages together.
 
 - When a Claude Code or Codex agent receives work in a project with Codex
-  configured, the runner checks Codex account limits through the local app
-  server at most once every two minutes per runner. The request creates
+  configured, `choir run` checks Codex account limits through the local app
+  server at most once every two minutes per process. The request creates
   no model turn. Use `choir status --refresh-quota` for a manual check.
-- Claude Code reports limits in some turn events. The runner records
+- Claude Code reports limits in some turn events. Tin Can Choir records
   them when the turn ends. A new project can have no readings yet.
 - The project database stores the provider, window, usage percentage,
   reset and observation times. After five minutes, remaining capacity is
