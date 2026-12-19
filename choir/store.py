@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS messages(
     auto INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS messages_key ON messages(sender, idempotency_key)
     WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS one_final_result ON messages(parent) WHERE kind='result';
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread);
 CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -243,7 +244,8 @@ def post(db, mid, sender, recipient, body, thread, parent, kind, now, *,
          key=None, auto=False, model=None, effort=None):
     """Write the envelope, delivery and optional assignment in the caller's transaction."""
     for value in (model, effort):
-        if value is not None and (not isinstance(value, str) or not value.strip() or value.startswith("-") or any(ord(c) < 32 for c in value)):
+        if value is not None and (not isinstance(value, str) or not value.strip()
+                                  or value.startswith("-") or any(ord(c) < 32 for c in value)):
             raise ChoirError("Model and effort must be nonempty values without flags or control characters.")
     db.execute("INSERT INTO messages(id,thread,parent,sender,recipient,kind,body,"
                "created_at,idempotency_key,auto) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -319,8 +321,11 @@ class Store:
     def send(self, sender: str, recipient: str, body: str, *, kind: str = "brief",
              thread: str | None = None, parent: str | None = None,
              key: str | None = None, auto: bool = False,
-             model: str | None = None, effort: str | None = None) -> Message:
+             model: str | None = None, effort: str | None = None,
+             turn_id: str | None = None) -> Message:
         """Post a message. Same (sender, key) twice returns the original (rule 2)."""
+        if kind == "result":
+            raise ChoirError("Use reply to post a result for a brief.")
         if kind != "brief" and (model is not None or effort is not None):
             raise ChoirError("Only briefs can select a model or effort.")
         if kind not in KINDS:
@@ -331,6 +336,8 @@ class Store:
         if sender not in RESERVED:
             sender = self.resolve(sender)
         with self._tx() as db:
+            if turn_id is not None:
+                self._check_lease(db, turn_id, sender)
             if key is not None:
                 row = db.execute(_MSG_SELECT + "WHERE m.sender=? AND m.idempotency_key=?",
                                  (sender, key)).fetchone()
@@ -404,7 +411,8 @@ class Store:
         with self._db() as db:
             return [_msg(r) for r in db.execute(sql, args)]
 
-    def reply(self, message_id: str, sender: str, body: str, *, auto: bool = False) -> Message:
+    def reply(self, message_id: str, sender: str, body: str, *, auto: bool = False,
+              turn_id: str | None = None) -> Message:
         """The one result for a message (rule 8): parent=ID, same thread, to its sender."""
         parent = self.get(message_id)
         if sender != parent.recipient:
@@ -413,9 +421,19 @@ class Store:
         if parent.sender == SYSTEM:
             raise ChoirError(f"{message_id} is a notice from the bus; there is no one to reply to.")
         with self._tx() as db:
+            if turn_id is not None:
+                self._check_lease(db, turn_id, sender)
             return self._reply(db, parent, body, auto)
 
+    def _check_lease(self, db, turn_id, sender):
+        if not db.execute("SELECT 1 FROM turns WHERE id=? AND agent=? "
+                          "AND state='running' AND lease_until>?",
+                          (turn_id, sender, self.now())).fetchone():
+            raise TurnClosed(f"Turn {turn_id} is no longer active for {sender}.")
+
     def _reply(self, db, parent, body, auto):
+        if parent.kind != "brief":
+            raise ChoirError("Only briefs accept a final result. Send a note for other mail.")
         if not body or not body.strip():
             raise ChoirError("Message body is empty.")
         existing = db.execute("SELECT id FROM messages WHERE parent=? AND kind='result'",
@@ -555,8 +573,8 @@ class Store:
         A turn that already expired or failed is not changed; the late
         completion is recorded as an event and ``TurnClosed`` is raised (rule 7).
         """
-        self.expire_stale()
         with self._tx() as db:
+            self._expire(db)
             row = db.execute("SELECT * FROM turns WHERE id=?", (turn_id,)).fetchone()
             if not row:
                 raise NotFound(f"No turn {turn_id}.")
@@ -666,17 +684,19 @@ class Store:
 
     def expire_stale(self) -> list[Turn]:
         """Rule 7: running turns past their lease become expired."""
-        now = self.now()
-        expired = []
         with self._tx() as db:
-            rows = db.execute("SELECT * FROM turns WHERE state='running' AND lease_until <= ?",
-                              (now,)).fetchall()
-            for row in rows:
-                turn = _turn(row)
-                self._fail(db, turn, "timeout",
-                           "lease expired before the turn reported back (lost acknowledgment, "
-                           "crash or disconnect)", None, "expired")
-                expired.append(turn)
+            return self._expire(db)
+
+    def _expire(self, db):
+        expired = []
+        rows = db.execute("SELECT * FROM turns WHERE state='running' AND lease_until <= ?",
+                          (self.now(),)).fetchall()
+        for row in rows:
+            turn = _turn(row)
+            self._fail(db, turn, "timeout",
+                       "lease expired before the turn reported back (lost acknowledgment, "
+                       "crash or disconnect)", None, "expired")
+            expired.append(turn)
         return expired
 
     # -- holds

@@ -30,7 +30,20 @@ class CommandDelivery(unittest.TestCase):
         box._finish(msg, [dict(to="you", body="sent")])
         self.assertEqual(box.next("lead")["body"], "c")
         self.assertEqual(store.inbox("you")[0].thread, goal.id)
+        self.assertEqual(store.result_for(goal.id).body, "sent")
         self.assertEqual(read_message(self.root, goal.id)["done"], 1)
+
+    def test_several_handoffs_only_one_final_result(self):
+        store = Store(self.box.path, ["lead"])
+        goal = store.send("you", "lead", "start")
+        msg = self.box.next("lead")
+        self.box._finish(msg, [dict(to="you", body=n) for n in ("first", "second")])
+        self.assertEqual([m.kind for m in store.inbox("you")], ["result", "note"])
+        self.assertEqual(store.result_for(goal.id).body, "first")
+        goal = store.send("you", "lead", "explicit")
+        store.reply(goal.id, "lead", "already answered")
+        self.box._finish(self.box.next("lead"), [dict(to="you", body="follow-up")])
+        self.assertEqual([m.kind for m in store.thread(goal.id)], ["brief", "result", "note"])
 
     def test_long_thread(self):
         box = self.box

@@ -63,14 +63,15 @@ def cmd_send(args):
     store = _crew(args).store()
     sender = args.sender or _me()
     msg = store.send(sender, args.to, args.body, kind=args.kind, thread=args.thread,
-                     parent=args.parent, key=args.key, model=args.model, effort=args.effort)
+                     parent=args.parent, key=args.key, model=args.model, effort=args.effort,
+                     turn_id=os.environ.get("CHOIR_TURN") or None)
     _out(f"sent {msg.id} to {msg.recipient} (thread {msg.thread})")
     return 0
 
 
 def cmd_reply(args):
     store = _crew(args).store()
-    msg = store.reply(args.id, _me(), args.body)
+    msg = store.reply(args.id, _me(), args.body, turn_id=os.environ.get("CHOIR_TURN") or None)
     _out(f"replied {msg.id} to {msg.recipient} (parent {msg.parent}, thread {msg.thread})")
     return 0
 

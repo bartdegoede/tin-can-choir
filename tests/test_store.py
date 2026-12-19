@@ -329,6 +329,45 @@ class OneResult(StoreCase):
             s.reply(b.id, "builder", "again")
         self.assertEqual([m.kind for m in s.thread(b.id)].count("result"), 1)
 
+    def test_expired_turn_cannot_send_or_answer(self):
+        s = self.store
+        msg = s.send("you", "builder", "one")
+        first = s.claim_wake("builder", lease_s=2)
+        self.clock.advance(seconds=3)
+        with self.assertRaises(TurnClosed):
+            s.send("builder", "dispatcher", "stale", turn_id=first.id)
+        new = s.claim_wake("builder")
+        with self.assertRaises(TurnClosed):
+            s.reply(msg.id, "builder", "stale", turn_id=first.id)
+        s.complete_turn(new.id, "fresh")
+        self.assertEqual(s.result_for(msg.id).body, "fresh")
+        with self.assertRaises(ChoirError):
+            s.send("builder", "you", "duplicate", kind="result", parent=msg.id)
+
+    def test_racing_claim_and_manual_reply(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        s = self.store
+        msg = s.send("you", "builder", "one")
+        barrier = Barrier(4)
+        def claim(_):
+            barrier.wait()
+            return s.claim_wake("builder")
+        def reply(_):
+            barrier.wait()
+            try:
+                return s.reply(msg.id, "builder", "manual")
+            except AlreadyAnswered:
+                return None
+        with ThreadPoolExecutor(4) as pool:
+            turn, = [t for t in pool.map(claim, range(4)) if t]
+            futures = [pool.submit(reply, i) for i in range(3)]
+            barrier.wait()
+            s.complete_turn(turn.id, "auto")
+            for future in futures:
+                future.result()
+        self.assertEqual(len(s.inbox("you")), 1)
+
     def test_result_failure_rolls_back_ack(self):
         import sqlite3
         s = self.store

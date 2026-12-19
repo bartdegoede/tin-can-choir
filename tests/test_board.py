@@ -20,6 +20,24 @@ class BoardTests(unittest.TestCase):
     def page(self):
         return render_html(snapshot(self.crew, self.store))
 
+    def test_requested_settings_and_reported_history_are_separate(self):
+        s = self.store
+        s.send("you", "lead", "go", model="requested", effort="low")
+        t = s.claim_wake("lead", provider="claude")
+        before = snapshot(self.crew, s)
+        self.assertEqual(before["agents"][0]["requested"], dict(model="requested", effort="low"))
+        self.assertEqual(before["model_history"], [])
+        self.assertIn("Requested for this turn", render_html(before))
+        s.complete_turn(t.id, "done", model="reported")
+        s.send("you", "lead", "another", model="unknown")
+        s.fail_turn(s.claim_wake("lead", provider="claude").id, "quota", "no capacity")
+        after = snapshot(self.crew, s)
+        self.assertEqual(after["agents"][0]["model"], "configured-model")
+        totals = {r["model"]: r for r in after["model_history"]}
+        self.assertEqual(set(totals), {"reported", None})
+        self.assertEqual(totals["reported"]["ok"], 1)
+        self.assertEqual(totals[None]["failed"], 1)
+
     def test_empty_board_shows_configuration_and_no_attention_banner(self):
         page = self.page()
         for value in ("configured-model", "high", "Default", "No turns yet", "0 <span>of 2"):

@@ -134,6 +134,20 @@ class Mailroom:
                     "AND recipient=? AND state='unread'", (row["id"], sender)).rowcount
                 if not changed:
                     raise ValueError("message already consumed")
+            # The command can send several messages to the same address.
+            # Only the first answer to an open brief is its final result.
+            reply_to = {}
+            parent = msg["id"]
+            seen = set()
+            while parent and parent not in seen:
+                seen.add(parent)
+                row = db.execute("SELECT sender,recipient,kind,parent FROM messages "
+                                 "WHERE id=? AND thread=?", (parent, msg["thread"])).fetchone()
+                if not row:
+                    break
+                if row["recipient"] == sender and row["kind"] == "brief":
+                    reply_to.setdefault(row["sender"], parent)
+                parent = row["parent"]
             for item in outgoing:
                 key = uuid.uuid4().hex
                 recipient = address(item["to"])
@@ -142,8 +156,15 @@ class Mailroom:
                 options = {}
                 if self.may_select(sender, recipient):
                     options = {k: item[k] for k in ("model", "effort") if item.get(k)}
-                kind = "result" if recipient == msg["sender"] else "brief"
-                post(db, key, sender, recipient, item["body"], msg["thread"], msg["id"],
+                parent, kind = msg["id"], "brief"
+                if recipient in reply_to:
+                    candidate = reply_to[recipient]
+                    if db.execute("SELECT 1 FROM messages WHERE parent=? AND kind='result'",
+                                  (candidate,)).fetchone():
+                        kind = "note"
+                    else:
+                        parent, kind = candidate, "result"
+                post(db, key, sender, recipient, item["body"], msg["thread"], parent,
                      kind, iso(utc_now()), **options)
 
     def listen(self, name, command):

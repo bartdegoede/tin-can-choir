@@ -14,6 +14,7 @@ from . import quota
 from .crew import Crew
 from .identity import PRODUCT_NAME
 from .store import Store
+from .observations import model_history
 
 NOT_REPORTED = "not reported by provider"
 LANE_METERED = "remote, metered (billed by the gateway)"
@@ -47,6 +48,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
     agents = []
     for name, a in crew.agents.items():
         running = store.running_turn(name)
+        requested = store.selection(running.message_ids[0]) if running else {}
         recent = store.turns(name, limit=20)
         last_model = next((t for t in recent if t.model), None)
         reported = next((t for t in recent if t.usage), None)
@@ -60,8 +62,11 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
         agents.append({
             "name": name, "provider": a.provider, "metered": metered,
             "api_key_env": a.api_key_env if metered else None,   # the NAME only
-            "model": a.model, "model_source": "crew.toml" if a.model else "CLI default",
-            "effort": a.effort,
+            "model": requested.get("model", a.model),
+            "model_source": "assignment" if "model" in requested else
+                            "crew.toml" if a.model else "CLI default",
+            "effort": requested.get("effort", a.effort),
+            "requested": requested,
             "lane": lane,
             "state": ("held" if name in holds else "lease expired" if lapsed
                       else "running" if running else "idle"),
@@ -90,6 +95,8 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
                          "asked": [c.recipient for c in store.delegations(m.id, m.recipient)]}
                         for m in store.open_briefs()],
         "turns": [t.as_dict() for t in store.turns(limit=turns)],
+        "model_history": model_history((t.provider, t.model, t.state)
+                                      for t in store.turns(limit=100, states=("ok", "failed", "expired"))),
         "failures": [f.as_dict() for f in store.failures(limit=failures)],
         "late": store.events(limit=10, kind="late_complete"),
         "unknowns": [
@@ -115,7 +122,9 @@ def render_text(snap: dict) -> str:
         line = f"  {a['name']:<14} {a['provider']:<10} {a['state']:<8} unread {a['unread']}"
         if a["in_turn"]:
             line += f", in turn {a['in_turn']}"
-        out.append(line + f"   model: {model}   access: {a['lane']}")
+        if a.get("requested"):
+            model += " (assignment)"
+        out.append(line + f"   model: {model}   effort: {a['effort'] or 'default'}   access: {a['lane']}")
         if a["metered"]:
             out.append("      Gateway billing applies per request"
                        + (f"; key read from ${a['api_key_env']}" if a.get("api_key_env") else ""))
@@ -143,6 +152,11 @@ def render_text(snap: dict) -> str:
         for t in snap["turns"][:8]:
             out.append(f"  {t['id']} {t['agent']:<12} {t['state']:<8} "
                        f"{len(t['message_ids'])} msg  model: {t['model'] or 'not reported'}")
+    if snap.get("model_history"):
+        out.append("Recent executions by reported model (up to 100 finished turns):")
+        for row in snap["model_history"]:
+            out.append(f"  {row['provider'] or 'unknown'} / {row['model'] or 'unreported'}"
+                       f"  ok {row['ok']}  failed {row['failed']}  expired {row['expired']}")
     if snap["failures"]:
         out.append("Failures:")
         for f in snap["failures"][:5]:
@@ -220,6 +234,9 @@ def _agent(a: dict) -> str:
     if a["running_turn"]:
         label = "Lease expired" if a["lease_lapsed"] else "Lease ends"
         info.append(f'<p>Turn <code>{_e(a["running_turn"])}</code> · {label} {_time(a["lease_until"])}</p>')
+    if a.get("requested"):
+        info.append("<p>Requested for this turn · " + _e(", ".join(
+            f"{key} {value}" for key, value in a["requested"].items())) + "</p>")
     if a["last_model"] and not offline:
         info.append(f'<p>Last reported model <code>{_e(a["last_model"])}</code></p>')
     if a["usage"]:

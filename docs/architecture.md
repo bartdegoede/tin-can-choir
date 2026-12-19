@@ -205,3 +205,17 @@ lock and explicit handoffs. The CLI bridge uses leases and automatic replies.
 Both use the same messages, deliveries and per-message settings. A desktop
 relay can call `choir.sessions.matches_binding` to check saved endpoints
 against a current roster. The host owns identity checks and actual transport.
+
+## Planning information
+
+`choir status` lists delegated requests still awaiting a final reply and counts
+the last 100 completed, failed or expired executions by reported model. A clean
+exit says nothing about work quality. Missing model reports stay unknown.
+The board shows the requested settings while an assignment runs and the
+configured defaults when idle. These observations never dispatch work.
+
+A command handoff to the requester answers the nearest matching brief in
+its parent chain. Further messages to that requester are notes. The command
+driver preserves all handoffs. An active CLI turn must have a valid lease to
+send or reply. Separate turns can still share a work directory and an agent
+can read earlier messages in its thread.
