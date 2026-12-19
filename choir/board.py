@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import html
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .crew import Crew
-from .identity import PRODUCT_NAME, TAGLINE
+from .identity import PRODUCT_NAME
 from .store import Store
 
 NOT_REPORTED = "not reported by provider"
@@ -161,66 +162,184 @@ def _css() -> str:
             "border-bottom:1px solid #4a4036;text-align:left}.failure{color:#e06c5a}")
 
 
-def _credit_html(credit: dict | None) -> str:
-    c = credit or PRIME_RADIANT_CREDIT
-    e = html.escape
-    return (f'<p>Model evidence: <a href="{e(c["site"])}">{e(c["text"])}</a>, '
-            f'<a href="{e(c["license_url"])}">{e(c["license"])}</a>. '
-            "Run <code>choir capabilities</code> to see it next to this crew. "
-            "It is evidence for your agents' choices, not a router.</p>")
+def _e(value) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _time(value, *, short=False) -> str:
+    """Show stored UTC times to the second. Leave provider reset hints intact."""
+    if not value:
+        return "Not reported"
+    try:
+        dt = datetime.fromisoformat(str(value))
+    except ValueError:
+        return _e(value)
+    if dt.tzinfo is None:
+        return _e(value)
+    utc = dt.astimezone(timezone.utc)
+    label = utc.strftime("%b %d, %H:%M:%S" if short else "%b %d, %Y · %H:%M:%S")
+    return f'<time datetime="{_e(utc.isoformat())}">{label} UTC</time>'
+
+
+_PROVIDERS = {"offline": "Offline demo", "claude": "Claude Code", "codex": "Codex",
+              "muse": "Muse Code", "openrouter": "OpenRouter", "vercel": "Vercel AI Gateway",
+              "gateway": "API gateway"}
+
+
+def _badge(state: str) -> str:
+    label = {"ok": "Completed", "held": "Paused"}.get(state, state.capitalize())
+    color = {"running": "green", "held": "gold", "failed": "red",
+             "expired": "red", "lease expired": "red"}.get(state, "")
+    return f'<span class="badge {color}">{_e(label)}</span>'
+
+
+def _usage(usage: dict | None) -> str:
+    if not usage:
+        return ""
+    tokens = []
+    for key, label in (("input_tokens", "input"), ("prompt_tokens", "prompt"),
+                       ("cached_input_tokens", "cached input"), ("cache_write_tokens", "cache write"),
+                       ("output_tokens", "output"), ("completion_tokens", "completion"),
+                       ("reasoning_output_tokens", "reasoning"), ("total_tokens", "total")):
+        if isinstance(usage.get(key), int):
+            tokens.append(f"{usage[key]:,} {label}")
+    summary = " · ".join(tokens) or "Provider data"
+    raw = _e(json.dumps(usage, indent=2, ensure_ascii=False))
+    return f'<details class="usage"><summary>{summary}</summary><pre>{raw}</pre></details>'
+
+
+def _agent(a: dict) -> str:
+    offline = a["provider"] == "offline"
+    provider = _PROVIDERS.get(a["provider"], a["provider"])
+    default = "—" if offline else "Default"
+    billing = ' <span class="meter">· remote, metered</span>' if a["metered"] else ""
+    info = [f'<p>Messages in progress · {a["in_turn"]:,} &nbsp; Processed · {a["done"]:,}</p>']
+    if a["running_turn"]:
+        label = "Lease expired" if a["lease_lapsed"] else "Lease ends"
+        info.append(f'<p>Turn <code>{_e(a["running_turn"])}</code> · {label} {_time(a["lease_until"])}</p>')
+    if a["last_model"] and not offline:
+        info.append(f'<p>Last reported model <code>{_e(a["last_model"])}</code></p>')
+    if a["usage"]:
+        info.append(f'<p>Last reported usage · <code>{_e(a["usage_turn"])}</code></p>'
+                    + _usage(a["usage"]))
+    if a["capacity"] != NOT_REPORTED:
+        info.append(f'<p>Remaining capacity · {_e(a["capacity"])}</p>')
+    return f"""<details class="agent">
+<summary class="columns">
+<span class="name"><b>{_e(a['name'])}</b><small>{_e(provider)}{billing}</small></span>
+{_badge(a['state'])}
+<span class="model" data-label="Model"><span class="sr">Configured model </span>{_e(a['model'] or default)}</span>
+<span class="effort" data-label="Effort"><span class="sr">Configured effort </span>{_e(a['effort'] or default)}</span>
+<span class="queue" data-label="Queued"><span class="sr">{a['unread']:,} unread</span><span aria-hidden="true">{a['unread']:,}</span></span>
+</summary><div class="extra">{''.join(info)}</div></details>"""
+
+
+def _attention(agents: list[dict]) -> str:
+    rows = []
+    for a in agents:
+        name = _e(a["name"])
+        if hold := a["held"]:
+            reason = _e(hold["kind"].replace("_", " "))
+            reset = f' · Reset {_time(hold["reset_at"])}' if hold.get("reset_at") else ""
+            rows.append(f'<div><span><b>{name}</b> paused · {reason}{reset}</span>'
+                        f'<code>choir resume {name}</code></div>')
+        elif a["lease_lapsed"]:
+            rows.append(f'<div><span><b>{name}</b> · Lease expired. Run again to recover the messages.</span>'
+                        '<code>choir run</code></div>')
+    if not rows:
+        return ""
+    return '<section class="attention"><h2>Needs attention</h2>' + "".join(rows) + '</section>'
+
+
+def _turn(t: dict, lapsed: set[str]) -> str:
+    state = "lease expired" if t["id"] in lapsed else t["state"]
+    model = _e(t["model"] or _PROVIDERS.get(t["provider"], t["provider"]) or "Model not reported")
+    count = len(t["message_ids"])
+    ended = f'<p>Ended {_time(t["ended_at"])}</p>' if t["ended_at"] else ""
+    return f"""<details class="turn">
+<summary><span><b>{_e(t['agent'])}</b><small>{model}</small></span>
+{_badge(state)}<span class="when"><span class="sr">Started </span>{_time(t['started_at'], short=True)}</span></summary>
+<div class="extra"><p>Turn <code>{_e(t['id'])}</code></p>
+<p>{count} message{'s' if count != 1 else ''} · {' · '.join(_e(i) for i in t['message_ids'])}</p>
+{ended}{_usage(t['usage'])}</div></details>"""
+
+
+def _failure(f: dict) -> str:
+    reset = f'<p>Reset {_time(f["reset_at"])}</p>' if f["reset_at"] else ""
+    return f"""<details class="failure">
+<summary><span><b>{_e(f['agent'])}</b> · {_e(f['kind'].replace('_', ' '))}
+<small>{_time(f['created_at'])}</small></span></summary>
+<div class="extra"><p>{_e(f['detail'])}</p>{reset}
+<p>Turn <code>{_e(f['turn_id'])}</code></p><p>Failure <code>{_e(f['id'])}</code></p></div>
+</details>"""
+
+
+def _brief(b: dict) -> str:
+    # Link the request without exporting private message text.
+    asked = ", ".join(dict.fromkeys(b["asked"]))
+    return (f'<div class="brief"><b>{_e(b["agent"])}</b> → {_e(asked)}'
+            f'<code>choir thread {_e(b["id"])}</code></div>')
+
+
+def _metric(label: str, count: int, path: str, suffix: str = "") -> str:
+    return (f'<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{path}"/></svg>'
+            f'{label}</dt><dd>{count:,}{suffix}</dd></div>')
 
 
 def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "") -> str:
-    e = lambda v: html.escape("" if v is None else str(v))
-    cards = []
-    for a in snap["agents"]:
-        cls = " ".join(x for x in ("agent", a["state"], "metered" if a["metered"] else "") if x)
-        tag = ' <span class="metered-tag">remote, metered</span>' if a["metered"] else ""
-        held = ""
-        if a["held"]:
-            h = a["held"]
-            held = (f'<p class="held">Held after a <span class="kind">{e(h["kind"])}</span> '
-                    f'failure. Reset time: {e(h.get("reset_at") or "not reported")}. '
-                    f'Resume with <code>choir resume {e(a["name"])}</code>.</p>')
-        run = (f'<p class="running">Running turn <span class="id">{e(a["running_turn"])}</span>'
-               f" (lease expires {e(a['lease_until'])})</p>" if a["running_turn"] else "")
-        usage = e(json.dumps(a["usage"])) if a["usage"] else NOT_REPORTED
-        cards.append(
-            f'<section class="{cls}"><h3>{e(a["name"])}{tag}</h3>'
-            f'<p>{e(a["provider"])} · {e(a["lane"])} · model: {e(a["model"] or "CLI default")} · '
-            f'<span class="state">{e(a["state"])}</span></p>'
-            f'<p><span class="unread">{e(a["unread"])} unread</span>'
-            f' · {e(a["in_turn"])} in turn · {e(a["done"])} done</p>{run}{held}'
-            f'<p class="capacity">Capacity: {e(a["capacity"])}. Last usage: {usage}</p></section>')
-    turn_rows = "".join(
-        f'<tr class="turn"><td class="id">{e(t["id"])}</td><td>{e(t["agent"])}</td>'
-        f'<td class="state">{e(t["state"])}</td><td class="num">{len(t["message_ids"])}</td>'
-        f'<td>{e(t["model"] or "not reported")}</td><td>{e(t["started_at"])}</td></tr>'
-        for t in snap["turns"]) or '<tr><td colspan="6">No turns yet.</td></tr>'
-    fail_rows = "".join(
-        f'<tr class="failure"><td class="id">{e(f["id"])}</td><td>{e(f["agent"])}</td>'
-        f'<td class="kind">{e(f["kind"])}</td><td class="id">{e(f["turn_id"])}</td>'
-        f'<td>{e(f["detail"])}</td><td>{e(f["reset_at"] or "")}</td></tr>'
-        for f in snap["failures"]) or '<tr><td colspan="6">No failures recorded.</td></tr>'
-    unknowns = "".join(f"<li>{e(u)}</li>" for u in snap["unknowns"])
+    c = credit or PRIME_RADIANT_CREDIT
+    product = _e(snap["product"])
+    agents = snap["agents"]
+    running = sum(a["state"] == "running" for a in agents)
+    queued = sum(a["unread"] for a in agents)
+    lapsed = {a["running_turn"] for a in agents if a["lease_lapsed"]}
+    briefs = snap.get("open_briefs", [])
+    inbox = snap["you_unread"]
+    metrics = [
+        _metric("Running agents", running, "M2 12h5l3-9 4 18 3-9h5",
+                f' <span>of {len(agents)}</span>'),
+        _metric("Queued messages", queued, "M4 5h16M4 12h16M4 19h10"),
+        _metric("Pending replies", len(briefs), "M4 4h16M4 20h16M6 4v3l12 10v3M18 4v3L6 17v3"),
+        _metric("Your inbox", inbox, "M3 14l4-10h10l4 10v6H3zM3 14h5l2 3h4l2-3h5",
+                " <span>unread</span>"),
+    ]
+    turns = "".join(_turn(t, lapsed) for t in snap["turns"])
+    failures = "".join(_failure(f) for f in snap["failures"])
+    pending = "".join(_brief(b) for b in briefs)
+    stamp = f' · {_e(generated_at)}' if generated_at else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(snap['product'])} — board</title>
+<title>Agent board · {product}</title>
 <style>{_css()}</style></head>
-<body><main class="board">
-<header><h1>{e(snap['product'])}</h1><p>{e(TAGLINE)}</p>
-<p>Snapshot{(' taken ' + e(generated_at)) if generated_at else ''}. Refresh with <code>choir board --html board.html</code>.</p></header>
-<h2>Agents</h2>
-{''.join(cards)}
-<p>Your inbox: <span class="unread">{e(snap['you_unread'])} unread</span> (<code>choir inbox you</code>).</p>
-<table><caption>Recent turns</caption>
-<thead><tr><th>Turn</th><th>Agent</th><th>State</th><th>Messages</th><th>Model (as reported)</th><th>Started</th></tr></thead>
-<tbody>{turn_rows}</tbody></table>
-<table><caption>Failures</caption>
-<thead><tr><th>ID</th><th>Agent</th><th>Kind</th><th>Turn</th><th>Detail</th><th>Reset</th></tr></thead>
-<tbody>{fail_rows}</tbody></table>
-<h2>Reporting limits</h2><ul>{unknowns}</ul>
-<footer class="credit">{_credit_html(credit)}</footer>
-</main></body></html>
+<body><main>
+<header><div class="brand">
+<svg viewBox="0 0 46 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+<g transform="rotate(-15 22 18)"><path d="M10 5h26c10 0 10 26 0 26H10" fill="currentColor"/>
+<g stroke="var(--bg)"><path d="M19 6q10 12 0 24M25 6q10 12 0 24M31 6q10 12 0 24"/></g>
+<ellipse cx="10" cy="18" rx="7" ry="13" fill="var(--bg)"/><circle cx="10" cy="18" r="1.5"/></g>
+</svg>{product}</div>
+<div class="stamp">Snapshot{stamp}</div></header>
+<div class="heading title"><h1>Agent board</h1></div>
+<dl class="metrics">{''.join(metrics)}</dl>
+{_attention(agents)}
+<section><div class="heading"><h2>Agents</h2><span>Settings from crew.toml</span></div>
+<div class="panel"><div class="columns labels" aria-hidden="true"><span>Agent / provider</span><span>Status</span>
+<span>Model</span><span>Effort</span><span class="queue">Queued</span></div>
+{''.join(_agent(a) for a in agents) or '<p class="empty">No agents configured.</p>'}</div></section>
+<div class="activity">
+<section><h2>Recent turns</h2><div class="panel">
+{turns or '<p class="empty">No turns yet. Run <code>choir run --once</code> to process queued messages.</p>'}
+</div></section>
+<aside>
+<section><h2>Your inbox</h2><div class="panel"><div class="brief"><b>{inbox:,} unread</b><code>choir inbox you</code></div></div></section>
+<section><h2>Awaiting final reply</h2><div class="panel">
+{pending or '<p class="empty">No pending delegated requests.</p>'}</div></section>
+<section><h2>Failures</h2><div class="panel">
+{failures or '<p class="empty">No failures recorded.</p>'}</div></section>
+</aside></div>
+<footer><p>Static snapshot. Run <code>choir board --html board.html</code> again to refresh.
+Missing usage or capacity data is marked “not reported by provider” in <code>choir status</code>.</p>
+<p><a href="{_e(c['site'])}">{_e(c['text'])}</a> · <a href="{_e(c['license_url'])}">{_e(c['license'])}</a></p>
+</footer></main></body></html>
 """

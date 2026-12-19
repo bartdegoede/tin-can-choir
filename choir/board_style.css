@@ -1,181 +1,135 @@
-/* Tin Can Choir — board page style.
- * Board colors (see docs/identity.md). System font stacks only;
- * no webfont downloads. All text pairings clear WCAG AA (4.5:1). */
-
+/* Included in each standalone HTML export. */
 :root {
-  --dusk: #221c15;        /* page background */
-  --porch-board: #2e2620; /* cards, panels */
-  --rail-line: #4a4036;   /* borders, dividers */
-  --warm-paper: #f3e9d2;  /* body text */
-  --faded: #c9b998;       /* secondary text */
-  --firefly: #f0b429;     /* highlights, unread, links */
-  --hall-red: #e06c5a;    /* failures (always with words) */
-  --porch-green: #9dc08b; /* running / healthy */
-  --steel: #a8a9ad;       /* muted labels */
+  color-scheme: dark;
+  --bg: #181715;
+  --panel: #22211e;
+  --line: #393731;
+  --ink: #f7f2e8;
+  --muted: #bbb6ac;
+  --accent: #f5be68;
+  --green: #91d8af;
+  --red: #ffa69b;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--bg);
 }
-
-body {
-  background: var(--dusk);
-  color: var(--warm-paper);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  line-height: 1.5;
-  margin: 0;
-  padding: 1.5rem;
+* { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+body, h1, h2, p, dl, dd, pre { margin: 0; }
+main { max-width: 1200px; margin: auto; padding: 0 clamp(16px, 4vw, 48px) 32px; }
+header, .brand, .heading, dt, .attention div, footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
-
-h1, h2, h3 {
-  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  font-weight: 600;
-  color: var(--warm-paper);
+header { padding: 20px 0; border-bottom: 1px solid var(--line); }
+.brand { font: bold 23px Georgia, serif; letter-spacing: -.6px; }
+.brand svg { width: 38px; color: var(--accent); }
+.stamp, .heading > span, small, time, .empty, footer, .extra, .when {
+  color: var(--muted); font-size: 13px;
 }
-
-a {
-  color: var(--firefly);
+h1, h2 { line-height: 1.2; font-weight: 620; letter-spacing: -.035em; }
+h1 { font-size: 32px; }
+h2 { font-size: 20px; }
+.title { margin: 28px 0 20px; }
+section { margin-top: 28px; }
+.panel, .metrics, .attention {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
 }
-
-code, .id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.panel { margin-top: 12px; }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); padding: 21px 0; }
+.metrics > div { padding: 0 clamp(16px, 2vw, 28px); }
+.metrics > div + div { border-left: 1px solid var(--line); }
+dt { justify-content: start; gap: 8px; color: #d7d2c7; font-size: 14px; font-weight: 500; }
+dt svg {
+  width: 18px; flex: none; stroke: var(--accent); stroke-width: 1.8; fill: none;
+  stroke-linejoin: round; stroke-linecap: round;
 }
-
-/* The page shell: one centered column of panels. */
-.board {
-  max-width: 60rem;
-  margin: 0 auto;
+dd { font-size: 34px; line-height: 1.1; font-weight: 570; margin-top: 9px; letter-spacing: -.04em; }
+dd span { font-size: 16px; color: var(--muted); font-weight: 400; letter-spacing: normal; }
+.attention { padding: 14px 20px; background: #2c251b; border-color: #624d30; margin-top: 16px; }
+.attention h2 { font-size: 15px; color: var(--accent); letter-spacing: 0; }
+.attention div { margin-top: 5px; font-size: 14px; }
+code, pre { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #e9c997; }
+pre { white-space: pre-wrap; margin-top: 8px; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:hover, details[open] > summary { background: #ffffff05; }
+summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+summary::after {
+  content: ""; width: 6px; height: 6px; justify-self: end; margin-right: 2px;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
-
-/* One agent's panel. */
-.agent {
-  background: var(--porch-board);
-  border: 1px solid var(--rail-line);
-  border-radius: 0.5rem;
-  padding: 1rem 1.25rem;
-  margin-bottom: 1rem;
+details[open] > summary::after { transform: rotate(225deg); }
+.panel > * + * { border-top: 1px solid var(--line); }
+.columns, .turn > summary, .failure > summary, .usage > summary {
+  display: grid; align-items: center; gap: 14px; padding: 13px 20px;
 }
-
-/* An agent with a live turn: green border. */
-.agent.running {
-  border-left: 0.375rem solid var(--porch-green);
+.columns { grid-template-columns: 1.3fr 1fr 1.45fr .7fr .5fr 18px; }
+.labels {
+  font-size: 12px; font-weight: 550; color: var(--muted);
+  padding-block: 11px; background: #ffffff03;
 }
-
-/* A held agent (failure, waiting on resume): amber edge plus words. */
-.agent.held {
-  border-left: 0.375rem solid var(--firefly);
+.queue { text-align: right; }
+b { font-weight: 600; }
+small { display: block; margin-top: 2px; }
+.model, .effort, .queue { font-size: 14px; }
+.labels .queue { font-size: inherit; }
+.meter { color: var(--accent); }
+.badge {
+  display: inline-flex; width: fit-content; align-items: center; gap: 7px;
+  color: #ccc7bc; background: #ffffff0c; border-radius: 6px;
+  font-size: 13px; font-weight: 500; line-height: 1.4; padding: 4px 9px;
 }
-
-/* A remote, metered lane: dashed rail keeps it visibly different from the
- * solid edges of local subscription lanes. Pair with the METERED tag. */
-.agent.metered {
-  border-style: dashed;
+.badge::before { content: ""; height: 6px; width: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.green { color: var(--green); background: #72e6a113; }
+.gold { color: var(--accent); background: #f5be6815; }
+.red { color: var(--red); background: #ff9c8e12; }
+.extra { padding: 12px 20px 16px; background: #0002; }
+.extra p + p, .usage { margin-top: 6px; }
+.usage > summary { width: fit-content; padding: 0; color: var(--ink); }
+.usage > summary, .failure > summary { grid-template-columns: 1fr 16px; }
+.activity { display: grid; grid-template-columns: 1.8fr 1fr; gap: 24px; }
+.turn > summary { grid-template-columns: 1fr 106px auto 16px; }
+.brief, .empty { padding: 16px 20px; }
+.brief code { display: block; margin-top: 5px; }
+footer { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 16px; align-items: start; }
+footer p:first-child { max-width: 58%; }
+a { color: inherit; text-underline-offset: 3px; }
+@media (max-width: 960px) {
+  .activity { grid-template-columns: 1fr; gap: 0; }
+  .activity aside { grid-row: 1; display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 12px; }
+  dt { font-size: 13px; }
+  .columns { grid-template-columns: 1fr 1fr 1.2fr .65fr .5fr 12px; }
 }
-
-/* Display the metered label alongside the provider type. */
-.metered-tag {
-  display: inline-block;
-  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--steel);
-  border: 1px dashed var(--steel);
-  border-radius: 0.25rem;
-  padding: 0.125rem 0.5rem;
-  transform: rotate(-1deg);
+@media (max-width: 760px) {
+  .metrics { grid-template-columns: 1fr 1fr; padding: 0; }
+  .metrics > div { padding: 14px 16px; }
+  .metrics > div:nth-child(3) { border-left: none; }
+  .metrics > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  dd { font-size: 28px; }
+  header, footer, .attention div { flex-direction: column; align-items: start; gap: 5px; }
+  footer p:first-child { max-width: none; }
+  .activity aside { display: block; }
+  .labels { display: none; }
+  .labels + .agent { border-top: 0; }
+  .columns { grid-template-columns: 1fr minmax(0, .7fr) auto 14px; gap: 10px; padding: 14px; }
+  .name { grid-column: 1/3; }
+  .columns::after { grid-column: 4; grid-row: 1; }
+  .model, .effort, .queue { font-size: 13px; }
+  .queue { grid-column: 3/5; }
+  [data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+  .heading > span { font-size: 12px; }
+  .turn > summary { grid-template-columns: 1fr auto 14px; gap: 6px 12px; }
+  .turn > summary::after { grid-row: 1; grid-column: 3; }
+  .when { grid-column: 1/-1; }
+  .title { margin: 20px 0 16px; }
+  h1 { font-size: 27px; }
+  section { margin-top: 22px; }
 }
-
-/* Unread-work badge: amber chip with dark text. */
-.unread {
-  display: inline-block;
-  background: var(--firefly);
-  color: var(--dusk);
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 0.125rem 0.625rem;
-  font-size: 0.875rem;
-}
-
-/* One turn record inside an agent panel or thread view. */
-.turn {
-  border-top: 1px solid var(--rail-line);
-  padding: 0.75rem 0;
-  margin: 0;
-}
-
-.turn .state {
-  font-weight: 700;
-}
-
-/* A failure record: red left edge, always paired with a text label. */
-.failure {
-  border-left: 0.375rem solid var(--hall-red);
-  background: var(--porch-board);
-  border-top: 1px solid var(--rail-line);
-  border-right: 1px solid var(--rail-line);
-  border-bottom: 1px solid var(--rail-line);
-  border-radius: 0 0.5rem 0.5rem 0;
-  padding: 0.75rem 1rem;
-  margin-bottom: 0.75rem;
-  color: var(--warm-paper);
-}
-
-.failure .kind {
-  color: var(--hall-red);
-  font-weight: 700;
-}
-
-/* Capacity notes: secondary text. */
-.capacity {
-  color: var(--steel);
-  font-size: 0.875rem;
-}
-
-/* Attribution footer: who made the evidence, linked. */
-.credit {
-  color: var(--faded);
-  font-size: 0.875rem;
-  border-top: 1px solid var(--rail-line);
-  margin-top: 2rem;
-  padding-top: 1rem;
-}
-
-.credit a {
-  color: var(--firefly);
-}
-
-/* Activity tables: messages, turns, failures. */
-table {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--porch-board);
-  margin-bottom: 1.5rem;
-  font-size: 0.9375rem;
-}
-
-caption {
-  text-align: left;
-  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  font-size: 1.125rem;
-  padding: 0.5rem 0;
-  color: var(--warm-paper);
-}
-
-th, td {
-  text-align: left;
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--rail-line);
-  vertical-align: top;
-}
-
-th {
-  color: var(--faded);
-  font-weight: 600;
-  border-bottom: 2px solid var(--rail-line);
-}
-
-tbody tr:nth-child(even) {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-td.id, td.num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: nowrap;
+@media (max-width: 440px) {
+  .metrics > div { padding: 12px; }
+  dt { font-size: 12px; gap: 5px; }
+  dt svg { width: 15px; }
+  .badge { font-size: 12px; padding: 4px 7px; }
+  .columns { grid-template-columns: 1fr minmax(0, .7fr) auto 10px; }
 }

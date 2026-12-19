@@ -49,7 +49,15 @@ choir thread ID
 - `choir run` checks the local database for unread messages. It starts one turn per available agent and groups that agent’s unread messages together. An empty inbox makes no model calls.
 - An agent can answer directly or send a task to another agent. A delegated request stays open until the original recipient replies. Each request can have one final reply.
 - `choir run --once` exits when no work is ready or the turn limit is reached. Use `choir run` to keep checking for messages until you press Ctrl-C.
-- `choir status` lists active turns, pending replies, failures and reported usage. `choir board --html board.html` writes a static report. Run it again to refresh the file.
+- `choir status` lists active turns, pending replies, failures and reported usage.
+
+## Agent board
+
+Run `choir board --html board.html` in an initialized project. Open `board.html` in a browser. The file is a snapshot. Run the command again to update it.
+
+The board shows running agents, messages queued for agents, delegated requests awaiting a final reply and unread messages in your inbox. The agent list shows configured model and effort. Expand a row for the last reported model and usage, when available. Expand a turn or failure for details.
+
+The file includes agent names, message IDs and provider diagnostics. Review it before sharing.
 
 ## Providers
 
