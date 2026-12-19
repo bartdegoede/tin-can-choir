@@ -63,7 +63,7 @@ def cmd_send(args):
     store = _crew(args).store()
     sender = args.sender or _me()
     msg = store.send(sender, args.to, args.body, kind=args.kind, thread=args.thread,
-                     parent=args.parent, key=args.key)
+                     parent=args.parent, key=args.key, model=args.model, effort=args.effort)
     _out(f"sent {msg.id} to {msg.recipient} (thread {msg.thread})")
     return 0
 
@@ -402,6 +402,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("body")
     sp.add_argument("--thread")
     sp.add_argument("--parent")
+    sp.add_argument("--model", help="model for this brief")
+    sp.add_argument("--effort", help="reasoning effort for this brief")
     sp.add_argument("--key", help="idempotency key: sending twice with it delivers once")
     sp.add_argument("--from", dest="sender", help="sender (default $CHOIR_AGENT, else you)")
     sp.add_argument("--kind", choices=("brief", "note"), default="brief")

@@ -43,6 +43,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_key ON messages(sender, idempotency_k
     WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread);
 CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
+CREATE TABLE IF NOT EXISTS assignments(
+    message TEXT PRIMARY KEY REFERENCES messages(id), model TEXT, effort TEXT);
 CREATE TABLE IF NOT EXISTS deliveries(
     message_id TEXT PRIMARY KEY REFERENCES messages(id), recipient TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'unread', turn_id TEXT,
@@ -231,6 +233,26 @@ _MSG_SELECT = ("SELECT m.*, d.state, d.turn_id FROM messages m "
 
 # --------------------------------------------------------------------------- store
 
+def selection(db, message_id):
+    row = db.execute("SELECT model, effort FROM assignments WHERE message=?",
+                     (message_id,)).fetchone()
+    return {k: v for k, v in dict(row).items() if v} if row else {}
+
+
+def post(db, mid, sender, recipient, body, thread, parent, kind, now, *,
+         key=None, auto=False, model=None, effort=None):
+    """Write the envelope, delivery and optional assignment in the caller's transaction."""
+    for value in (model, effort):
+        if value is not None and (not isinstance(value, str) or not value.strip() or value.startswith("-") or any(ord(c) < 32 for c in value)):
+            raise ChoirError("Model and effort must be nonempty values without flags or control characters.")
+    db.execute("INSERT INTO messages(id,thread,parent,sender,recipient,kind,body,"
+               "created_at,idempotency_key,auto) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (mid, thread, parent, sender, recipient, kind, body, now, key, int(auto)))
+    db.execute("INSERT INTO deliveries(message_id,recipient) VALUES (?,?)", (mid, recipient))
+    if model or effort:
+        db.execute("INSERT INTO assignments VALUES (?,?,?)", (mid, model, effort))
+
+
 class Store:
     """All state for one crew. Safe to use from several threads and processes."""
 
@@ -289,11 +311,18 @@ class Store:
         suggestions = list(dict.fromkeys(folded + close)) or names[:5]
         raise UnknownRecipient(name, suggestions)
 
+    def selection(self, message_id):
+        with self._db() as db:
+            return selection(db, message_id)
+
     # -- messages
     def send(self, sender: str, recipient: str, body: str, *, kind: str = "brief",
              thread: str | None = None, parent: str | None = None,
-             key: str | None = None, auto: bool = False) -> Message:
+             key: str | None = None, auto: bool = False,
+             model: str | None = None, effort: str | None = None) -> Message:
         """Post a message. Same (sender, key) twice returns the original (rule 2)."""
+        if kind != "brief" and (model is not None or effort is not None):
+            raise ChoirError("Only briefs can select a model or effort.")
         if kind not in KINDS:
             raise ChoirError(f"Unknown kind {kind!r}; use one of {', '.join(KINDS)}.")
         if not body or not body.strip():
@@ -306,6 +335,11 @@ class Store:
                 row = db.execute(_MSG_SELECT + "WHERE m.sender=? AND m.idempotency_key=?",
                                  (sender, key)).fetchone()
                 if row:
+                    choice = selection(db, row["id"])
+                    if ((row["recipient"], row["body"], row["kind"], row["parent"],
+                         row["thread"], choice.get("model"), choice.get("effort")) !=
+                            (recipient, body, kind, parent, thread or row["thread"], model, effort)):
+                        raise ChoirError("Idempotency key reused for a different message.")
                     return _msg(row)
             if parent is not None:
                 prow = db.execute("SELECT thread FROM messages WHERE id=?", (parent,)).fetchone()
@@ -314,12 +348,8 @@ class Store:
                 thread = thread or prow["thread"]
             mid = new_id("m")
             thread = thread or mid
-            db.execute("INSERT INTO messages(id, thread, parent, sender, recipient, kind, body,"
-                       " created_at, idempotency_key, auto) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                       (mid, thread, parent, sender, recipient, kind, body, self.now(), key,
-                        int(auto)))
-            db.execute("INSERT INTO deliveries(message_id, recipient) VALUES (?,?)",
-                       (mid, recipient))
+            post(db, mid, sender, recipient, body, thread, parent, kind, self.now(),
+                 key=key, auto=auto, model=model, effort=effort)
             return _msg(db.execute(_MSG_SELECT + "WHERE m.id=?", (mid,)).fetchone())
 
     def get(self, message_id: str) -> Message:
@@ -382,14 +412,20 @@ class Store:
                              "only its recipient can reply. Use `send --parent` for a note.")
         if parent.sender == SYSTEM:
             raise ChoirError(f"{message_id} is a notice from the bus; there is no one to reply to.")
-        existing = self.result_for(message_id)
+        with self._tx() as db:
+            return self._reply(db, parent, body, auto)
+
+    def _reply(self, db, parent, body, auto):
+        if not body or not body.strip():
+            raise ChoirError("Message body is empty.")
+        existing = db.execute("SELECT id FROM messages WHERE parent=? AND kind='result'",
+                              (parent.id,)).fetchone()
         if existing:
-            raise AlreadyAnswered(message_id, existing.id)
-        try:
-            return self.send(sender, parent.sender, body, kind="result", parent=parent.id,
-                             thread=parent.thread, key=f"result:{parent.id}", auto=auto)
-        except sqlite3.IntegrityError:  # pragma: no cover - racing double reply
-            raise AlreadyAnswered(message_id, self.result_for(message_id).id)
+            raise AlreadyAnswered(parent.id, existing["id"])
+        mid = new_id("m")
+        post(db, mid, parent.recipient, parent.sender, body, parent.thread, parent.id,
+             "result", self.now(), auto=auto)
+        return _msg(db.execute(_MSG_SELECT + "WHERE m.id=?", (mid,)).fetchone())
 
     def inbox(self, agent: str | None = None, *, include_done: bool = False,
               limit: int = 50) -> list[Message]:
@@ -465,7 +501,7 @@ class Store:
 
     def claim_wake(self, agent: str, *, provider: str | None = None,
                    lease_s: int = DEFAULT_LEASE_S) -> Turn | None:
-        """Rule 4: one turn holding all unread deliveries, or None."""
+        """Rule 4: one brief or a batch of updates, or None."""
         if agent not in self.agents:
             self.resolve(agent)
         self.expire_stale()
@@ -475,10 +511,17 @@ class Store:
             if db.execute("SELECT 1 FROM turns WHERE agent=? AND state='running'",
                           (agent,)).fetchone():
                 return None
-            ids = [r[0] for r in db.execute(
-                "SELECT d.message_id FROM deliveries d JOIN messages m ON m.id=d.message_id "
+            rows = db.execute(
+                "SELECT d.message_id,m.kind FROM deliveries d JOIN messages m ON m.id=d.message_id "
                 "WHERE d.recipient=? AND d.state='unread' ORDER BY m.created_at, m.rowid",
-                (agent,))]
+                (agent,))
+            ids = []
+            for mid, kind in rows:
+                if kind == "brief":
+                    if not ids:
+                        ids.append(mid)
+                    break
+                ids.append(mid)
             if not ids:
                 return None
             tid = new_id("t")
@@ -502,7 +545,7 @@ class Store:
 
     def complete_turn(self, turn_id: str, text: str = "", *, usage: dict | None = None,
                       model: str | None = None, provider: str | None = None) -> CompleteOutcome:
-        """Rule 5 + 8: mark every message in the turn done, auto-reply unanswered briefs.
+        """Acknowledge updates and atomically reply to the turn’s own brief.
 
         A brief the agent delegated during the turn (it sent a child brief with
         ``--parent`` = that brief) is not auto-answered: the agent has said it
@@ -531,30 +574,34 @@ class Store:
                             provider, turn_id))
                 db.executemany("UPDATE deliveries SET state='done' WHERE message_id=? AND turn_id=?",
                                [(i, turn_id) for i in turn.message_ids])
-                self._event(db, "turn_ok", f"{len(turn.message_ids)} message(s) done",
+                self._event(db, "turn_ok", f"{len(turn.message_ids)} message(s) seen",
                             turn.agent, turn_id)
+                replies, delegated = [], []
+                for mid in turn.message_ids:
+                    msg = _msg(db.execute(_MSG_SELECT + "WHERE m.id=?", (mid,)).fetchone())
+                    if msg.kind != "brief" or msg.sender == SYSTEM:
+                        continue
+                    if db.execute("SELECT 1 FROM messages WHERE parent=? AND kind='result'",
+                                  (mid,)).fetchone():
+                        continue
+                    if db.execute("SELECT 1 FROM messages WHERE parent=? AND sender=? "
+                                  "AND kind='brief'", (mid, turn.agent)).fetchone():
+                        delegated.append(mid)
+                        self._event(db, "left_open", f"{mid} waiting on delegated work",
+                                    turn.agent, turn_id)
+                    elif mid == turn.message_ids[0]:
+                        body = (text or "").strip() or "(The agent finished its turn without reply text.)"
+                        replies.append(self._reply(db, msg, body, True))
+                    else:
+                        # Reading another brief mid-turn cannot answer it with this turn's text.
+                        db.execute("UPDATE deliveries SET state='unread',turn_id=NULL "
+                                   "WHERE message_id=?", (mid,))
         if late:
             raise TurnClosed(f"Turn {turn_id} is {row['state']}; late completion recorded, "
                              "not applied.")
         outcome = CompleteOutcome(turn=self.get_turn(turn_id))
-        reply_text = (text or "").strip() or "(The agent finished its turn without reply text.)"
-        for mid in turn.message_ids:
-            msg = self.get(mid)
-            if msg.kind != "brief" or msg.sender == SYSTEM or self.result_for(mid):
-                continue
-            asked = self.delegations(mid, turn.agent)
-            if asked:
-                outcome.left_open.append(mid)
-                with self._tx() as db:
-                    self._event(db, "left_open",
-                                f"{mid} left open for an explicit reply; waiting on "
-                                + ", ".join(f"{c.recipient} ({c.id})" for c in asked),
-                                turn.agent, turn_id)
-                continue
-            try:
-                outcome.auto_replies.append(self.reply(mid, turn.agent, reply_text, auto=True))
-            except AlreadyAnswered:
-                pass
+        outcome.auto_replies.extend(replies)
+        outcome.left_open.extend(delegated)
         return outcome
 
     def fail_turn(self, turn_id: str, kind: str, detail: str = "", *,

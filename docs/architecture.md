@@ -20,6 +20,11 @@ provider = "offline"     # offline | claude | codex | muse | openrouter | vercel
 workdir = "."
 ```
 
+Use `choir send helper "..." --model NAME --effort LEVEL` for a single assignment.
+Omitted fields inherit the recipient’s configuration. Reusing a sender’s key with
+different content or choices fails. Each brief gets its own turn. Committing an
+automatic result and acknowledging delivery use one SQLite transaction.
+
 ## Data model (store.py)
 
 IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` failures.
@@ -41,16 +46,14 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
 1. `send()` requires an exact registered recipient. Unknown → `UnknownRecipient`
    with suggestions; a name that matches more than one agent case-insensitively
    → `AmbiguousRecipient`. Never route to a fallback.
-2. Same `(sender, idempotency_key)` twice returns the original message; no
-   duplicate delivery.
+2. An identical retry with the same `(sender, idempotency_key)` returns the original message. Conflicting reuse fails.
 3. Previews (`inbox`) never change delivery state.
 4. `claim_wake(agent)` returns `None` if the agent has a `running` turn with a
    live lease, or has no `unread` deliveries. Otherwise it creates **one** turn
-   holding **all** unread deliveries for that agent (state → `in_turn`).
+   holding the oldest brief or a consecutive batch of updates (state → `in_turn`).
 5. A recipient agent that fully reads a message (`choir read ID` with
    `CHOIR_AGENT`=recipient and `CHOIR_TURN`=its running turn) adds that message
-   to the running turn. When the turn completes `ok`, every message in the turn
-   becomes `done`. So results the agent already picked up in a completed turn
+   to the running turn. When the turn completes `ok`, updates become `done`. Extra briefs read mid-turn stay queued unless answered or delegated. So results the agent already picked up in a completed turn
    never cause another wake.
 6. A failed or expired turn returns its deliveries to `unread`, increments the attempt count and notifies each sending agent. A quota, authentication, missing CLI or unsupported configuration error pauses the agent until `choir resume AGENT`. A reported reset time does not resume the agent.
 7. Expired lease (lost acknowledgment, crash, reconnect) → turn `expired`,
@@ -187,3 +190,18 @@ choir uninstall              prints exactly what to remove; removes .choir/ with
 ```
 
 `--from` defaults to `$CHOIR_AGENT`, else `you`.
+
+## Integrating an existing worker
+
+On POSIX, `choir.listener.Mailroom` runs one command per wake. It passes a
+JSON message on stdin and expects a JSON array of handoffs on stdout. Each
+handoff needs `to` and `body` and can include `model` and `effort`. Use an empty
+array to finish without sending mail. The listener acknowledges the input
+and posts the whole array in one transaction. Use stable message IDs to
+deduplicate external side effects if a process dies before commit.
+
+Choose one driver per mailbox. The command listener uses an inherited file
+lock and explicit handoffs. The CLI bridge uses leases and automatic replies.
+Both use the same messages, deliveries and per-message settings. A desktop
+relay can call `choir.sessions.matches_binding` to check saved endpoints
+against a current roster. The host owns identity checks and actual transport.

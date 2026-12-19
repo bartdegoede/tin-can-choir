@@ -86,6 +86,13 @@ class Turns(BridgeCase):
         r = self.store.result_for(m.id)
         self.assertEqual((r.body, r.auto, r.recipient), ("fine", True, "you"))
 
+    def test_assignment_does_not_mutate_the_roster(self):
+        self.store.send("you", "lead", "first", model="alternate", effort="low")
+        self.store.send("you", "lead", "second")
+        self.bridge.run_until_quiet()
+        self.assertEqual([(req.model, req.effort) for req in self.provider.calls],
+                         [("alternate", "low"), ("model-a", "high")])
+
     def test_unset_model_stays_unset(self):
         self.store.send("you", "helper", "hi")
         self.bridge.run_until_quiet()

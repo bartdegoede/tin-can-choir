@@ -110,7 +110,7 @@ class Basics(CliCase):
         self.assertEqual(code, 0)
         self.assertEqual(store.get(second.id).state, "in_turn")
         store.complete_turn(turn.id, "ok")
-        self.assertEqual(store.get(second.id).state, "done")
+        self.assertEqual(store.get(second.id).state, "unread")
         self.assertEqual(store.get(third.id).state, "unread")
 
     def test_status_states_unknowns(self):

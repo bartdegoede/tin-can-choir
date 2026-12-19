@@ -241,7 +241,8 @@ class QuotaFailure(StoreCase):
         for b in (b1, b2):
             self.assertEqual(s.get(b.id).state, "unread")
             self.assertEqual(s.get(b.id).recipient, "builder")   # never rerouted
-        for issuer, brief in (("dispatcher", b1), ("you", b2)):
+        self.assertFalse(s.inbox("you"))  # second brief has not run
+        for issuer, brief in (("dispatcher", b1),):
             notices = [m for m in s.inbox(issuer) if m.kind == "notice"]
             self.assertEqual(len(notices), 1)
             self.assertIn("quota", notices[0].body)
@@ -252,7 +253,7 @@ class QuotaFailure(StoreCase):
         # After an explicit resume the same agent gets the same work.
         s.resume("builder")
         again = s.claim_wake("builder")
-        self.assertEqual(again.message_ids, [b1.id, b2.id])
+        self.assertEqual(again.message_ids, [b1.id])
 
     def test_crash_retries_once_then_holds(self):
         s = self.store
@@ -328,18 +329,49 @@ class OneResult(StoreCase):
             s.reply(b.id, "builder", "again")
         self.assertEqual([m.kind for m in s.thread(b.id)].count("result"), 1)
 
+    def test_result_failure_rolls_back_ack(self):
+        import sqlite3
+        s = self.store
+        msg = s.send("you", "builder", "one")
+        t = s.claim_wake("builder")
+        with s._tx() as db:
+            db.execute("""CREATE TRIGGER fault BEFORE INSERT ON messages WHEN NEW.kind='result'
+                       BEGIN SELECT RAISE(ABORT, 'disk'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            s.complete_turn(t.id, "result")
+        self.assertEqual(s.get_turn(t.id).state, "running")
+        self.assertEqual(self.state(msg.id), "in_turn")
+        with s._tx() as db:
+            db.execute("DROP TRIGGER fault")
+        self.assertEqual(len(s.complete_turn(t.id, "result").auto_replies), 1)
+
+    def test_read_another_brief(self):
+        s = self.store
+        a = s.send("you", "builder", "one")
+        b = s.send("dispatcher", "builder", "two", model="alt", effort="high")
+        t = s.claim_wake("builder")
+        self.assertTrue(s.pickup(b.id, "builder", t.id))
+        s.complete_turn(t.id, "only one")
+        self.assertIsNone(s.result_for(b.id))
+        self.assertEqual(s.claim_wake("builder").message_ids, [b.id])
+        self.assertEqual(s.selection(b.id), dict(model="alt", effort="high"))
+        self.assertEqual(s.selection(a.id), {})
+
     def test_auto_reply_once(self):
         s = self.store
         b1 = s.send("dispatcher", "builder", "a")
         b2 = s.send("you", "builder", "b")
         note = s.send("specialist", "builder", "fyi", kind="note")
         t = s.claim_wake("builder")
-        out = s.complete_turn(t.id, "both handled")
-        self.assertEqual(len(out.auto_replies), 2)
-        for b in (b1, b2):
+        out = s.complete_turn(t.id, "first only")
+        self.assertEqual(len(out.auto_replies), 1)
+        self.assertIsNone(s.result_for(b2.id))
+        s.complete_turn(s.claim_wake("builder").id, "second only")
+        s.complete_turn(s.claim_wake("builder").id, "read note")
+        for b, expected in ((b1, "first only"), (b2, "second only")):
             r = s.result_for(b.id)
             self.assertTrue(r.auto)
-            self.assertEqual(r.body, "both handled")
+            self.assertEqual(r.body, expected)
         self.assertIsNone(s.result_for(note.id))        # notes get no auto-reply
         with self.assertRaises(TurnClosed):
             s.complete_turn(t.id, "twice")

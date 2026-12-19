@@ -92,8 +92,14 @@ def describe(pool, unknown="capacity unknown"):
 
 def observe_claude(home, stdout):
     """Use only top-level provider events from the existing turn."""
-    data = {}
     seen = int(time.time())
+    try:
+        return _record(home, "claude", claude_windows(_events(stdout), seen), seen)
+    except (OSError, sqlite3.Error, ValueError):
+        return False
+
+
+def _events(stdout):
     for line in stdout.splitlines():
         if "rate_limit_event" not in line:
             continue
@@ -101,6 +107,12 @@ def observe_claude(home, stdout):
             event = json.loads(line)
         except (ValueError, RecursionError):
             continue
+        yield event
+
+
+def claude_windows(events, seen):
+    data = {}
+    for event in events:
         if not isinstance(event, dict) or event.get("type") != "rate_limit_event":
             continue
         info = event.get("rate_limit_info")
@@ -115,26 +127,24 @@ def observe_claude(home, stdout):
                 u = obj.get("utilization")
                 reset = obj.get("resetsAt", obj.get("resets_at"))
                 if type(u) in (float, int) and 0 <= u <= 1:
-                    data[label] = (100*u, reset)
-    try:
-        return _record(home, "claude", data, seen)
-    except (OSError, sqlite3.Error, ValueError):
-        return False
+                    if type(reset) in (int, float) and seen < reset <= seen + WINDOWS[label] + 600:
+                        data[label] = (round(100*u, 3), int(reset))
+    return data
 
 
-def _codex_request(binary, withhold):
+def _codex_request(binary, withhold, *, env=None, timeout=5):
     """Initialize the CLI over stdio and read account limits without creating a thread."""
     from .providers.base import child_env, _kill_group
 
     with subprocess.Popen([binary, "app-server", "--listen", "stdio://"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                           stderr=subprocess.DEVNULL, start_new_session=True,
-                          env=child_env(withhold=withhold)) as proc:
+                          env=child_env(withhold=withhold) if env is None else env) as proc:
         def send(**fields):
             proc.stdin.write(json.dumps({"jsonrpc": "2.0", **fields}) + "\n")
             proc.stdin.flush()
 
-        timer = threading.Timer(5, _kill_group, args=(proc,))
+        timer = threading.Timer(timeout, _kill_group, args=(proc,))
         timer.start()
         try:
             send(id=1, method="initialize",
@@ -169,13 +179,21 @@ def refresh_codex(crew):
         limits = _codex_request(binary, keys)
         if not isinstance(limits, dict) or limits.get("limitId") != "codex":
             return False
-        data = {}
-        for key in ("primary", "secondary"):
-            obj = limits.get(key)
-            if isinstance(obj, dict):
-                minutes = obj.get("windowDurationMins")
-                if type(minutes) is int and minutes in (300, 10080):
-                    data["5h" if minutes == 300 else "7d"] = (obj.get("usedPercent"), obj.get("resetsAt"))
+        data = codex_windows(limits, seen)
         return _record(crew.home, "codex", data, seen)
     except (OSError, ValueError, AttributeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         return False
+
+
+def codex_windows(limits, seen):
+    data = {}
+    for key in ("primary", "secondary"):
+        obj = limits.get(key)
+        if isinstance(obj, dict):
+            minutes = obj.get("windowDurationMins")
+            if type(minutes) is int and minutes in (300, 10080):
+                label = "5h" if minutes == 300 else "7d"
+                used, reset = obj.get("usedPercent"), obj.get("resetsAt")
+                if _valid(label, used, reset, seen, seen):
+                    data[label] = (used, reset)
+    return data

@@ -108,7 +108,8 @@ class PreviewsAndReads(Crew):
         self.assertEqual([self.delivery(i) for i in ids], before)
         self.assertTrue(all(d["state"] == "unread" for d in before))
         wake = self.claim_wake("lead")
-        self.assertEqual(sorted(message_ids_of(wake)), sorted(ids))
+        self.assertEqual(message_ids_of(wake), ids[:1])
+        self.assertTrue(all(self.delivery(i)["state"] == "unread" for i in ids[1:]))
 
     def test_preview_during_turn_does_not_count_as_pickup(self):
         self.send("lead", "first")
@@ -165,9 +166,9 @@ class DuplicateSends(Crew):
     def test_same_key_same_sender(self):
         a = self.send("lead", "pay the band", key="k-1")
         b = self.send("lead", "pay the band", key="k-1")
-        c = self.send("lead", "different body, same key", key="k-1")
+        c = self.cli("send", "lead", "different body, same key", "--key", "k-1")
         self.assertEqual(a, b)
-        self.assertEqual(a, c)
+        self.assertNotEqual(c.returncode, 0)
         self.assertEqual(len(self.messages_to("lead")), 1)
         self.assertEqual(self.message(a)["body"], "pay the band")
         self.delivery(a)  # exactly one
@@ -256,9 +257,11 @@ class OneReturnPerBrief(Crew):
         self.cli("reply", b1, "answered one", agent="lead", turn=t, check=True)
         self.complete_turn(t, "final text")
         self.assertEqual(len(self.results_for(b1)), 1)
+        self.assertFalse(self.results_for(b2))
+        self.complete_turn(turn_id_of(self.claim_wake("lead")), "second answer")
         auto = self.results_for(b2)
         self.assertEqual(len(auto), 1)
-        self.assertIn("final text", auto[0]["body"])
+        self.assertIn("second answer", auto[0]["body"])
 
     def test_second_explicit_reply_does_not_duplicate(self):
         b = self.send("lead", "brief")
