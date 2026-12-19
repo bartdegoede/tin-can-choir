@@ -17,6 +17,8 @@ Tin Can Choir removes the following environment variables from local tool proces
 
 Other environment variables and credentials in files may still be accessible. Check the working directory and permissions before starting an agent.
 
+Claude Code and Codex receive the project's shared subscription readings and queue counts in their assignment context. The Codex account check contacts the provider through its CLI. It sends no task text. See [subscription windows](capabilities.md#subscription-windows).
+
 ## Gateways
 
 A gateway agent sends the prompt to the configured endpoint. This can include message text, related requests and previous replies. The gateway receives no direct access to local tools or files.

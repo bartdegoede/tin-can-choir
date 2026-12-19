@@ -99,10 +99,9 @@ class CodexProvider:
             "json_usage": "--json" in help_text,
             "model_flag": "--model" in help_text,
             "effort_flag": "--config" in help_text,
-            "capacity_report": False,
+            "capacity_report": "app-server" in probe(b, ["--help"]),
         }
-        notes = ["Remaining subscription quota is not reported by this CLI; "
-                 "a limit shows up only when a turn fails.",
+        notes = ["Account limits can be read through the Codex app server when signed in.",
                  "Uses Codex's own sandbox default. The agent usually cannot write to the "
                  "bus itself, so its final message is delivered as its reply.",
                  "Codex refuses to start outside a Git repository unless you trust the "

@@ -143,7 +143,10 @@ def _pointer() -> str | None:
 
 def cmd_status(args):
     from .board import render_text, snapshot
+    from .quota import refresh_codex
     crew = _crew(args)
+    if args.refresh_quota and not refresh_codex(crew):
+        print("No new Codex reading. Showing available observations.", file=sys.stderr)
     snap = snapshot(crew, crew.store(), features=_lane_features(crew.agents))
     pointer = _pointer()
     if args.json:
@@ -418,6 +421,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("id")
 
     sp = add("status", cmd_status, "agents, turns, unread, holds, failures, known capacity")
+    sp.add_argument("--refresh-quota", action="store_true",
+                    help="read configured Codex account limits without a model turn")
     sp.add_argument("--json", action="store_true")
 
     sp = add("run", cmd_run, "run agents with unread messages")

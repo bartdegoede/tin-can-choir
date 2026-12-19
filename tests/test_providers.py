@@ -160,7 +160,7 @@ class ClaudeTests(CommonStubTests, StubCase):
         r = self.run_mode("ok", model="m1", effort="low")
         call = self.calls()[-1]
         argv = call["argv"]
-        self.assertEqual(argv[:3], ["-p", "--output-format", "json"])
+        self.assertEqual(argv[:4], ["-p", "--output-format", "stream-json", "--verbose"])
         self.assertEqual(argv[argv.index("--model") + 1], "m1")
         self.assertEqual(argv[argv.index("--effort") + 1], "low")
         allow = argv[argv.index("--allowedTools") + 1]

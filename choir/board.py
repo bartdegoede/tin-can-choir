@@ -10,6 +10,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import quota
 from .crew import Crew
 from .identity import PRODUCT_NAME
 from .store import Store
@@ -40,6 +41,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
     """``features`` maps agent name -> ProviderStatus.features. Agents missing
     from it fall back to what crew.toml says (a gateway provider is metered)."""
     features = features or {}
+    pools = quota.read(crew.home)
     holds = store.holds()
     counts = store.counts()
     agents = []
@@ -72,7 +74,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
             "last_model": last_model.model if last_model else None,
             "usage": reported.usage if reported else None,
             "usage_turn": reported.id if reported else None,
-            "capacity": NOT_REPORTED,
+            "capacity": quota.describe(pools.get(a.provider), NOT_REPORTED),
             "turns": len(recent), "failures": len(fails),
             "last_failure": fails[0].kind if fails else None,
         })
@@ -81,6 +83,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
         "product": PRODUCT_NAME,
         "home": crew.home.name,
         "agents": agents,
+        "quota": {k: v for k, v in pools.items() if any(a["provider"] == k for a in agents)},
         "you_unread": you.get("unread", 0),
         "open_briefs": [{"id": m.id, "agent": m.recipient, "sender": m.sender,
                          "preview": m.preview(),
@@ -90,7 +93,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
         "failures": [f.as_dict() for f in store.failures(limit=failures)],
         "late": store.events(limit=10, kind="late_complete"),
         "unknowns": [
-            "Remaining subscription capacity is not reported in advance.",
+            "Stale or missing quota readings cannot establish current capacity.",
             "Usage is available only when the provider reports it.",
             "CLI detection does not confirm access to a model.",
         ],
@@ -223,7 +226,7 @@ def _agent(a: dict) -> str:
         info.append(f'<p>Last reported usage · <code>{_e(a["usage_turn"])}</code></p>'
                     + _usage(a["usage"]))
     if a["capacity"] != NOT_REPORTED:
-        info.append(f'<p>Remaining capacity · {_e(a["capacity"])}</p>')
+        info.append(f'<p>Shared subscription · {_e(a["capacity"])}</p>')
     return f"""<details class="agent">
 <summary class="columns">
 <span class="name"><b>{_e(a['name'])}</b><small>{_e(provider)}{billing}</small></span>

@@ -12,6 +12,7 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import quota
 from .crew import CREW_FILE, DB_FILE, METERED_PROVIDERS, load_crew
 from .identity import COMMAND
 from .store import ChoirError, Store
@@ -191,6 +192,7 @@ def _facts(observation):
 
 def render_json(home, crew, provider_statuses, observed):
     sheet = load(home)
+    pools = quota.read(home)
     agents = []
     for name, agent in getattr(crew, "agents", crew).items():
         provider = _get(agent, "provider")
@@ -217,13 +219,13 @@ def render_json(home, crew, provider_statuses, observed):
         if model and re.search(r"\bsk-[A-Za-z0-9_-]{8,}", model):
             key = model = None
         held = _get(recent, "held")
-        capacity = "held" if held else "capacity unknown"
+        capacity = "held" if held else quota.describe(pools.get(provider))
         agents.append({
             "agent": _text(name), "provider": _text(provider), "lane": lane,
             "provider_available": available, "cli_detected": bool(_get(status, "binary"))
             if provider in VENDORS and status is not None else None,
             "features": {k: v for k, v in features.items() if _id(k) and type(v) is bool},
-            "capacity": capacity, "observed": _facts(recent),
+            "capacity": capacity, "quota": pools.get(provider, {}), "observed": _facts(recent),
             "model": model,
             "model_source": "configured" if configured else "last observed" if model else "provider default",
             "sheet_id": key, "evidence": sheet["models"].get(key),

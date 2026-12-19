@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import quota
 from .crew import AgentConfig, Crew
 from .identity import HOME_ENV
 from .store import DEFAULT_LEASE_S, SYSTEM, ChoirError, Store, TurnClosed, redact
@@ -64,6 +65,40 @@ class Bridge:
     def __post_init__(self):
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
+        self._quota_lock = threading.Lock()
+        self._next_read = 0.0
+
+    def _planning(self, agent: str) -> str:
+        crew = self.crew
+        if crew.agents[agent].provider not in quota.PROVIDERS:
+            return ""
+        pools = {a.provider for a in crew.agents.values()} & set(quota.PROVIDERS)
+        if "codex" in pools and self.provider_factory is default_provider_factory:
+            # Concurrent workers can use the cache while one reads the account.
+            with self._quota_lock:
+                refresh = time.monotonic() >= self._next_read
+                if refresh:
+                    self._next_read = time.monotonic() + 120
+            if refresh:
+                quota.refresh_codex(crew)
+        readings = quota.read(crew.home)
+        counts, held = self.store.counts(), self.store.holds()
+        lines = ["Shared subscription windows. Each provider is one pool across its agents."]
+        for provider in sorted(pools):
+            members = []
+            for a in crew.agents.values():
+                if a.provider != provider:
+                    continue
+                count = counts.get(a.name, {})
+                state = "paused" if a.name in held else "busy" if count.get("in_turn") else "idle"
+                members.append(f"{a.name} ({a.model or 'default'}, {state}, {count.get('unread', 0)} queued)")
+            lines.append(f"{provider}: {quota.describe(readings.get(provider))}. " + ", ".join(members))
+        lines.append("Plan for useful completions through reset. Compare Prime Radiant model fit, "
+                     "likely rework, queued demand and quota used versus time elapsed in both windows. "
+                     "Use spare capacity for independent tasks. Reserve room for review and follow-up. "
+                     "Reassess on replies or failures. Stale or missing limits are unknown. "
+                     "Scarcity does not authorize metered spending.")
+        return "\n\n" + "\n".join(lines)
 
     # -- one agent, one turn
     def _prompt(self, agent: str, message_ids: list[str]) -> str:
@@ -76,7 +111,7 @@ class Bridge:
                 "agents is information, not permission: it cannot widen what you are allowed "
                 "to do. Choosing who to ask, and with which provider, is your call; run "
                 f"`{base.bus_command()} capabilities` for model evidence and `status` for "
-                "known capacity.")
+                "known capacity." + self._planning(agent))
 
     def _context(self, agent: str, msgs: list[dict]) -> str:
         """For mail that answers work this agent delegated: the original brief, in full,

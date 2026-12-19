@@ -8,5 +8,6 @@
 - Added command-line integrations for Claude Code, Codex and Muse Code.
 - Added text requests through OpenRouter, Vercel AI Gateway and custom OpenAI-compatible endpoints.
 - Added an offline demo, a status command and a static HTML report.
+- Added shared quota and reset information for Claude Code and Codex agents.
 - Added optional [Prime Radiant model capability data](docs/capabilities.md).
 - Added environment variable filtering for local tools and redirect rejection for gateway requests. See [Provider access](docs/trust.md).

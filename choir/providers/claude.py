@@ -3,7 +3,7 @@
 Verified against the CLI's own ``claude --help`` (Claude Code 2.1.x):
 
 * ``-p/--print``            one non-interactive turn, prompt read from stdin
-* ``--output-format json``  single JSON result with ``result``, ``is_error``,
+* ``--output-format stream-json --verbose``  events and a final result with ``result``, ``is_error``,
                             ``usage`` and ``modelUsage`` (keys are model names)
 * ``--model <model>``       only when the crew sets a model
 * ``--effort <level>``      only when the crew sets effort (low..max)
@@ -13,12 +13,15 @@ Verified against the CLI's own ``claude --help`` (Claude Code 2.1.x):
 
 Never passed: ``--dangerously-skip-permissions``,
 ``--allow-dangerously-skip-permissions``, ``--permission-mode``, ``--bare``.
-Remaining subscription quota is not reported by this CLI.
+Some versions include subscription windows in rate_limit_event records.
 """
 
 from __future__ import annotations
 
 import json
+
+from .. import quota
+from ..identity import HOME_ENV
 
 from .base import (ProviderStatus, TurnRequest, TurnResult, bus_command, classify,
                    find_binary, first_version, from_process, missing_result, probe, redact,
@@ -42,7 +45,7 @@ def parse_result(stdout: str) -> dict | None:
     if found is None:
         try:
             obj = json.loads(stdout)
-            found = obj if isinstance(obj, dict) else None
+            found = obj if isinstance(obj, dict) and "result" in obj else None
         except ValueError:
             pass
     return found
@@ -100,10 +103,9 @@ class ClaudeProvider:
             "model_flag": "--model" in help_text,
             "effort_flag": "--effort" in help_text,
             "scoped_allow": "--allowedTools" in help_text or "--allowed-tools" in help_text,
-            "capacity_report": False,
+            "capacity_report": "stream-json" in help_text,
         }
-        notes = ["Remaining subscription quota is not reported by this CLI; "
-                 "a limit shows up only when a turn fails.",
+        notes = ["Subscription windows are recorded when reported during a turn.",
                  "Runs with your normal Claude Code permission settings. The only added "
                  "rule allows the bus command so the agent can reply.",
                  withheld_note("claude"),
@@ -114,7 +116,7 @@ class ClaudeProvider:
                               features, notes)
 
     def argv(self, b: str, req: TurnRequest) -> list[str]:
-        args = [b, "-p", "--output-format", "json"]
+        args = [b, "-p", "--output-format", "stream-json", "--verbose"]
         if req.model:
             args += ["--model", req.model]
         if req.effort:
@@ -128,6 +130,8 @@ class ClaudeProvider:
             return missing_result(self.cli)
         res = run_cli(self.argv(b, req), cwd=req.workdir, env=req.env, stdin=req.prompt,
                       timeout_s=req.timeout_s, withhold=req.withhold_env)
+        if req.env.get(HOME_ENV):
+            quota.observe_claude(req.env[HOME_ENV], res.stdout)
         common = from_process(res, req.timeout_s, "claude")
         if common:
             return common
@@ -140,7 +144,7 @@ class ClaudeProvider:
         if obj:
             detail = " ".join(str(x) for x in (obj.get("subtype"), obj.get("result"),
                                                obj.get("error")) if x)
-        detail = detail or res.stderr or res.stdout or f"exit code {res.returncode}"
+        detail = detail or res.stderr or f"No Claude result (exit code {res.returncode})"
         f = classify(f"{detail}\n{res.stderr}")
         f.detail = redact(detail)
         return TurnResult(False, "", usage, model, f)

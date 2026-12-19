@@ -92,7 +92,11 @@ Run `choir status` and check the thread for partial results before retrying.
 - **Crash or timeout.** The task returns to the inbox. After two failed attempts, the agent pauses until you resume it.
 - **Waiting for a final reply.** If the lead needs a follow-up, run `choir send lead 'Please summarize the results so far.' --kind note --parent ID`, then `choir run --once`.
 
-Tin Can Choir reports the usage and reset times providers return. It cannot predict remaining subscription capacity.
+## Subscription limits
+
+Claude Code and Codex agents see the latest reported five-hour and weekly limits, time elapsed, reset times and queued work. Agents using the same subscription share its allowance. The agent assigning work decides how to balance model fit, available capacity and the cost of rework.
+
+Run `choir status` for saved readings or `choir status --refresh-quota` to request a fresh reading from a configured Codex account. Claude Code readings come from ordinary turns. Missing or stale data means current capacity is unknown. See [how readings are collected](docs/capabilities.md#subscription-windows).
 
 ## Model capabilities
 
