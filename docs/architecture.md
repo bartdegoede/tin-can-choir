@@ -84,6 +84,30 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
    the bridge posts the provider's final text as the reply to each unanswered
    brief in that turn (marked `auto`). Never twice for one brief.
 
+### Clarifications (from acceptance review)
+
+- Constructor: `Store(path, agents)` where `agents` is the list of crew names.
+  Tables are `messages`, `deliveries` (keyed by `message_id`), `turns`,
+  `failures`, `holds`, `events`.
+- `you` is the operator. It is an implicit valid sender and recipient and is
+  never listed in `crew.toml`. Every other sender must be a registered agent.
+- Recipient matching: an exact, case-sensitive name match always wins. Without
+  one, a single case-insensitive match is still rejected (`UnknownRecipient`
+  with that name as the suggestion); two or more are `AmbiguousRecipient`.
+- An expired lease is recorded as failure kind `timeout` with a detail that
+  says the lease expired. It does not hold the agent; the work is claimed again
+  on the next wake.
+- `crash` and `timeout` do not hold the agent at once. Each one posts a notice
+  (so nothing is silent) and the work may be claimed again, up to
+  `MAX_ATTEMPTS` attempts per delivery; after that the agent is held like the
+  other four kinds.
+- `choir status` is read-only and still shows a running turn whose lease has
+  passed as `lease expired` (not as busy), even before any sweep.
+- A second explicit `choir reply` to the same brief is rejected
+  (`AlreadyAnswered`).
+- Gateway usage is stored as the response's `usage` object, unchanged.
+  Whether a lane is metered is a provider feature, not a usage field.
+
 ## Bridge (bridge.py)
 
 `choir run [--once]` loops over local SQLite only (cheap file checks; it never
