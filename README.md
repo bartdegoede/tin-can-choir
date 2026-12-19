@@ -1,5 +1,12 @@
 # Tin Can Choir
 
+> Tin Can Choir exists for the littles. Little guys, little girls. We exist
+> to help them. No more, no less.
+
+Who that means, and what the agents are meant to do for them, is in the
+[north star](docs/north-star.md). It ends with a plain-language prompt you
+can hand your own assistant today, even before you install anything.
+
 Two kids, two houses, one string pulled tight between tin cans at dusk. One
 whispers, the other listens, and the line carries the message both ways.
 
@@ -256,6 +263,8 @@ Removal leaves your project files untouched; only `.choir/` state and the
 package go away. No services or background processes exist to clean up.
 
 ## Roadmap
+
+Everything below points toward the [north star](docs/north-star.md).
 
 1. Local-first vertical slice (this milestone): offline demo, addressed
    briefs, correlated results, observed usage and failures, static board,
