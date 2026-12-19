@@ -5,8 +5,29 @@
 >
 > — the project owner
 
-That is the whole purpose. Everything else here, from the tools and the
-subscriptions to the way agents work together, is only a means to it.
+That is the whole purpose. Everything else here, from the tools to the way
+agents work together, is only a means to it.
+
+We extend a hand to people who have been left behind. They reach by naming
+something they want to change and choosing a step they are willing to take.
+We owe them useful work in return. Neither Silicon Valley nor Washington
+sets the agenda here. When choosing what to build, ask whose opportunity
+this opens, what they can do with it today, and how we will learn whether
+it helped.
+
+## A tool you take home
+
+Tin Can Choir is a tool you take home and run yourself. There is no Tin Can
+Choir account, subscription, inference service or hosted coaching. It
+exists to help people change their circumstances through their own
+efforts.
+
+Start with what you want to change. No purchase is required. The starter
+prompt at the end of this page works as a worksheet you can fill in on
+paper, and the offline demo runs without any AI account. For real AI tasks,
+you connect tools you choose: a subscription you may already have, or a
+pay-per-use provider you deliberately set up. Those providers have their
+own terms, limits and possible charges.
 
 ## Who we build for
 
@@ -62,8 +83,8 @@ bought, sent or signed on their behalf without their say-so.
 
 ## How the software serves this
 
-- Subscription capacity is used wisely: the right model for the job, no
-  turns wasted on empty inboxes, and no paid fallback nobody asked for.
+- Whatever tools the person connects are used with care: no turns wasted
+  on empty inboxes, and no paid fallback nobody asked for.
 - The bus carries messages. The agents use judgment. There is no built-in
   business plan, script or project manager in the runtime, and there won't
   be.

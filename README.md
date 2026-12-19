@@ -7,6 +7,14 @@ Who that means, and what the agents are meant to do for them, is in the
 [north star](docs/north-star.md). It ends with a plain-language prompt you
 can hand your own assistant today, even before you install anything.
 
+Tin Can Choir is a tool you take home and run yourself. There is no Tin Can
+Choir account, subscription, inference service or hosted coaching. Start
+with what you want to change; no purchase is required. The starter prompt
+and the offline demo need no AI account. For real AI tasks you connect
+tools you choose, such as a subscription you may already have or a
+pay-per-use provider you set up on purpose. Those providers have their own
+terms, limits and possible charges.
+
 Two kids, two houses, one string pulled tight between tin cans at dusk. One
 whispers, the other listens, and the line carries the message both ways.
 
@@ -15,7 +23,7 @@ of AI agents. You write an addressed brief. A worker wakes, does the work,
 and sends one result back. Every handoff carries a stable ID, so you can
 always trace what was asked, who did it, and what came back.
 
-It runs on your machine, on top of the AI subscriptions you already pay for.
+It runs on your machine, with whichever AI tools you choose to connect.
 It never picks models for you, never retries behind your back, and never
 spends your subscription checking empty inboxes.
 
