@@ -1,0 +1,214 @@
+# Tin Can Choir
+
+Two kids, two houses, one string pulled tight between tin cans at dusk. One
+whispers, the other listens, and the line carries the message both ways.
+
+Tin Can Choir works the same way for one independent builder and their crew
+of AI agents. You write an addressed brief. A worker wakes, does the work,
+and sends one result back. Every handoff carries a stable ID, so you can
+always trace what was asked, who did it, and what came back.
+
+It runs on your machine, on top of the AI subscriptions you already pay for.
+It never picks models for you, never retries behind your back, and never
+spends your subscription checking empty inboxes.
+
+## The ten-minute first run
+
+You need Python 3.11 or newer and nothing else. No credentials, no accounts,
+no network.
+
+```sh
+pip install -e .
+```
+
+(If you prefer not to install, `python3 -m choir` works in place of `choir`
+in every command below.)
+
+```sh
+choir demo
+```
+
+`choir demo` runs a full exchange in a temporary folder: it sends a brief,
+wakes an offline worker, gets a correlated result back, and prints each step.
+Read the output; it shows the whole shape of the product.
+
+Then try the real loop in your own project folder:
+
+```sh
+choir init
+choir send lead "Summarize this folder in five lines"
+choir run
+choir thread <ID>
+choir status
+choir board --html board.html
+```
+
+What each step does:
+
+- `choir init` creates a `.choir/` folder holding your crew list and a
+  small local database. Nothing leaves your machine.
+- `choir send lead "..."` writes an addressed brief to the agent named
+  `lead`. The name must match your crew list exactly; a wrong name gets an
+  error with suggestions, never a silent reroute.
+- `choir run` wakes every agent that has unread work, runs one turn each,
+  and records the results. It is a foreground process: it runs while you
+  watch and stops when you stop it.
+- `choir thread <ID>` shows the full chain of a message: the brief, the
+  turn that handled it, and the result that came back.
+- `choir status` shows agents, running turns, unread work, held agents,
+  failures, and capacity notes.
+- `choir board --html board.html` writes a single static page you can open
+  in any browser: activity, unread work, failures, and capacity.
+
+## Real provider setup: Claude Code, Codex, Muse Code
+
+Tin Can Choir uses the provider CLIs you already have installed, under your
+existing subscriptions. There is no paid API fallback and no step that asks
+for an API key. If a provider's CLI is missing, that agent is marked held
+and told plainly what is missing; nothing else changes.
+
+| Provider lane | What it uses | Status |
+|---|---|---|
+| `offline` | Built in, no credentials | Works now; powers `choir demo` |
+| `claude` (Claude Code) | Your installed Claude Code CLI and subscription | Works: live round trip seen. Usage is reported per turn; remaining quota is not. Your normal permission settings apply; the only added rule lets the agent run `choir` to reply. |
+| `codex` (Codex) | Your installed Codex CLI and subscription | Works: live round trip seen. Usage is reported per turn; model name and remaining quota are not. Runs in Codex's own sandbox, so its final message becomes its reply. The project must be a Git repository or a folder you have trusted in Codex. |
+| `muse` (Muse Code) | Your installed Muse Code CLI and subscription | Works: live turn seen. Usage and model name are reported per turn. `muse usage` can report allowance, but in our check it came back empty, so the board said "not reported". Muse's approval and sandbox defaults stay on. |
+
+Each agent in your crew list names its lane, and may name a model and effort
+or leave both unset to take the provider CLI default. The bus passes your
+choices through untouched.
+
+To wire an agent to a real lane, edit `.choir/crew.toml`:
+
+```toml
+[agents.lead]
+provider = "claude"
+workdir = "."
+```
+
+Leave `model` and `effort` out unless you want something other than the CLI
+default. `choir providers` reports what it finds on your machine: which CLI
+is present, its version, and honest notes about limits.
+
+### Remote gateways (optional, metered)
+
+Some jobs are worth paying for by the call, like hiring the band for one
+song at the church supper. [OpenRouter](https://openrouter.ai/docs/quickstart),
+the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions),
+or any endpoint that speaks the OpenAI chat shape can carry a turn for you.
+Pick one the way you would pick a long-distance line: you dial it on
+purpose, and the bill comes from the gateway.
+
+```toml
+[agents.scout]
+provider = "openrouter"            # or "vercel" for Vercel AI Gateway, or "gateway" for any OpenAI-compatible endpoint
+model = "vendor/model-id"          # required; passed through exactly as written
+api_key_env = "OPENROUTER_API_KEY" # the NAME of an environment variable holding the key
+# base_url = "https://..."         # required for "gateway"; optional override otherwise
+```
+
+The key lives in the environment variable, never in this file. Write the
+variable's name after `api_key_env`; if the variable is unset, or the model
+is missing, the turn fails before any network call and says so plainly.
+
+In plain English:
+
+- These lanes are billed per use by the gateway. They are not your
+  subscriptions, and the meter runs on every call.
+- The crew never switches to them on its own. An agent moves to a gateway
+  lane only when you address the work there yourself.
+- They are text-only. The worker reads the brief and writes words back.
+  No tools, no file access, nothing beyond the reply.
+
+## What it will not do
+
+- It will not choose a model or effort for you. Unset means the provider
+  CLI default, and the bus records what the provider reported.
+- It will not retry failures silently. A failed turn returns its work to
+  the unread pile, records the failure, notifies the sender, and holds the
+  agent until you resume it.
+- It will not poll providers to look at an empty inbox. The run loop only
+  reads local files; providers are called only when there is real work.
+- It will not install machine-wide services. There is no daemon, no
+  background process, no launch agent. `choir run` runs in your terminal
+  and ends with it.
+- It will not spend subscription on nothing. No work, no provider call.
+
+## Honest limits
+
+- Provider support was checked on one machine with one version of each CLI.
+  A short live exchange went Claude Code to Codex and back, plus one Muse Code
+  turn. Other CLI versions may change flags; `choir providers` reads each
+  CLI's own help and reports what it finds, including what is missing.
+- No provider here reports remaining subscription quota before a turn. A
+  quota limit usually first shows up as a failed turn, which holds that agent
+  and records the reason.
+- Capacity and usage figures are observed and reported as-is from the
+  provider CLIs. Where a provider reports nothing, the board says so
+  instead of guessing.
+- Gateway lanes (OpenRouter, Vercel AI Gateway, OpenAI-compatible
+  endpoints) report rate limits and failures as the gateway reports them,
+  and the key value never appears in receipts, logs, or the board. A lane
+  with no model, no key reference, or an unset variable fails before any
+  network call.
+- Model capability evidence (see below) is fetched on demand and cached
+  locally. With no cache, the command says so and tells you how to fetch;
+  it never blocks other commands.
+- This is a local-first milestone build: one machine, one builder, one
+  SQLite file per crew. Multi-machine use is out of scope.
+
+## Model capability evidence by Prime Radiant, Inc.
+
+Choosing how to spend several subscriptions should rest on evidence, not
+instinct. Tin Can Choir ships an opt-in capability sheet: `choir
+capabilities fetch` downloads Prime Radiant's published model capability
+data to your local cache, and `choir capabilities` shows it joined with
+your crew, your detected providers, and your observed usage and failures.
+It is evidence for agents making routing choices, never an automatic
+router: nothing in the product converts rankings into model settings.
+
+- Upstream repository: <https://github.com/prime-radiant-inc/model-capabilities>
+- Published guide: <https://primeradiant.com/model-capabilities/>
+- Machine-readable data: <https://primeradiant.com/model-capabilities/capabilities.json>
+
+"Model Capabilities" by Prime Radiant
+(<https://primeradiant.com/model-capabilities/>), licensed under CC BY 4.0
+(<https://creativecommons.org/licenses/by/4.0/>). Where this project shows
+changed forms of that data (aggregates, summaries, cached copies), the
+output says what changed. Third-party benchmark data and model metadata
+summarized upstream remain the property of their respective authors. Full
+notices live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Fetching is opt-in; without a cache the command degrades gracefully and
+offline behavior is unchanged. No benchmark dumps are vendored into this
+repository.
+
+## Removal
+
+`choir uninstall` prints exactly what it would remove. Add `--yes` to
+actually remove the `.choir/` state folder in your project. The installed
+package itself comes out with:
+
+```sh
+pip uninstall tin-can-choir
+```
+
+Removal leaves your project files untouched; only `.choir/` state and the
+package go away. No services or background processes exist to clean up.
+
+## Roadmap
+
+1. Local-first vertical slice (this milestone): offline demo, addressed
+   briefs, correlated results, observed usage and failures, static board,
+   capability evidence, and user-selected gateway lanes (OpenRouter,
+   Vercel AI Gateway, OpenAI-compatible endpoints).
+2. Verified real lanes: Claude Code, Codex, Muse Code confirmed against
+   live CLIs with honest per-lane notes.
+3. Small comforts driven by real use: richer board views, longer history,
+   easier resume after failures. The bus stays small; anything that smells
+   like a scripted project manager stays out.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE). Third-party notices live in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
