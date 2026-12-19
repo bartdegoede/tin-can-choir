@@ -195,6 +195,24 @@ class CodexTests(CommonStubTests, StubCase):
                                    "output_tokens": 2})
         self.assertIsNone(r.model, "codex does not report a model; none is invented")
 
+    def test_codex_single_brief_asks_for_final_text(self):
+        msg = dict(id="m_one", kind="brief", sender="lead", thread="m_one", body="Check it.")
+        prompt = build_prompt("reviewer", [msg], command="choir")
+        os.environ["FAKE_MODE"] = "ok"
+        self.provider().run_turn(self.req(prompt=prompt))
+        sent = self.calls()[-1]["stdin"]
+        self.assertTrue(sent.startswith(prompt), "bus prompt kept whole")
+        self.assertIn("final message text", sent)
+        self.assertIn("m_one", sent[len(prompt):])
+        argv = self.calls()[-1]["argv"]
+        self.assertNotIn("--sandbox", argv)
+        self.assertFalse(any("bypass" in a for a in argv), "sandbox is not weakened")
+        # Two briefs, or a result: no note; the agent decides how to answer.
+        two = build_prompt("reviewer", [msg, dict(msg, id="m_two", thread="m_two")],
+                           command="choir")
+        self.provider().run_turn(self.req(prompt=two))
+        self.assertEqual(self.calls()[-1]["stdin"], two)
+
 
 class MuseTests(CommonStubTests, StubCase):
     provider_cls, stub = MuseProvider, "muse"

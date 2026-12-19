@@ -25,8 +25,25 @@ from __future__ import annotations
 import json
 
 from .base import (ProviderStatus, TurnRequest, TurnResult, classify, find_binary,
-                   first_version, from_process, missing_result, probe, redact, run_cli,
-                   selection_note, withheld_note)
+                   first_version, from_process, missing_result, parse_messages, probe, redact,
+                   run_cli, selection_note, withheld_note)
+
+# Codex's default sandbox usually blocks writes to the bus database, so a
+# `reply` command fails and can stall on an approval nobody is there to give.
+# For the common case, one brief to answer, ask for the answer as final text;
+# the bridge posts that as the reply. The sandbox itself is left as it is.
+SINGLE_BRIEF_NOTE = (
+    "\n\nCodex note: you have one brief to answer. Give your answer as your final "
+    "message text and do not run the reply command; your sandbox usually cannot write "
+    "to the bus, and your final text is delivered as the reply to {id}.")
+
+
+def turn_prompt(prompt: str) -> str:
+    """The prompt as sent to Codex: unchanged, except a single-brief note."""
+    msgs = parse_messages(prompt)
+    if len(msgs) == 1 and msgs[0]["kind"] == "brief":
+        return prompt + SINGLE_BRIEF_NOTE.format(id=msgs[0]["id"])
+    return prompt
 
 
 def parse_events(stdout: str) -> dict:
@@ -111,7 +128,7 @@ class CodexProvider:
         b = self.binary()
         if not b:
             return missing_result(self.cli)
-        res = run_cli(self.argv(b, req), cwd=req.workdir, env=req.env, stdin=req.prompt,
+        res = run_cli(self.argv(b, req), cwd=req.workdir, env=req.env, stdin=turn_prompt(req.prompt),
                       timeout_s=req.timeout_s, withhold=req.withhold_env)
         common = from_process(res, req.timeout_s, "codex")
         if common:
