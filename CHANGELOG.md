@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (release candidate)
+## 0.1.0 (2026-12-19)
 
 - Added project-specific agent configuration and SQLite message storage.
 - Added threaded requests, replies, notes, duplicate detection and failure notices.
