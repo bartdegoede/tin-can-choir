@@ -16,23 +16,45 @@ Project home: [tincanchoir.com](https://tincanchoir.com/)
 
 ## The ten-minute first run
 
-You need Python 3.11 or newer and nothing else. No credentials, no accounts,
-no network.
+You need Python 3.11 or newer and nothing else. No account, no credentials,
+no network, and nothing to install for this first step.
+
+1. Unpack the source, then open a terminal in the unpacked folder: the one
+   that holds `README.md` and a folder named `choir`. (On a Mac, you can
+   right-click the folder in Finder and choose "New Terminal at Folder".)
+2. Check your Python version:
+
+   ```sh
+   python3 --version
+   ```
+
+   It should print `Python 3.11` or a higher number. If it prints an older
+   version, or says the command is not found, install a current Python
+   first.
+3. Run the demo straight from the source:
+
+   ```sh
+   python3 -m choir demo
+   ```
+
+`python3 -m choir demo` runs a full exchange in a temporary folder: it sends
+a brief, wakes an offline worker, gets a correlated result back, and prints
+each step. You know it worked when the second line reads
+`Offline: no accounts, no network, no credentials.` and the last two lines
+read `[7] Done` and `demo folder removed`. Read the output in between; it
+shows the whole shape of the product.
+
+Optional: install the short `choir` command, from the same folder:
 
 ```sh
 pip install -e .
 ```
 
-(If you prefer not to install, `python3 -m choir` works in place of `choir`
-in every command below.)
-
-```sh
-choir demo
-```
-
-`choir demo` runs a full exchange in a temporary folder: it sends a brief,
-wakes an offline worker, gets a correlated result back, and prints each step.
-Read the output; it shows the whole shape of the product.
+This step is optional and may need the network, because pip can download
+build tools. You need it for the short `choir` commands below, and to use
+Tin Can Choir from your own project folders. Until then, `python3 -m choir`
+works in place of `choir`, but only when your terminal is in this source
+folder.
 
 Then try an offline exchange inside one of your own project folders. The
 two agents that `choir init` creates, `lead` and `helper`, use the built-in
@@ -74,16 +96,22 @@ What each step does:
 - `choir board --html board.html` writes a single static page you can open
   in any browser: activity, unread work, failures, and capacity.
 
-Real work, such as reading and summarizing the files in your folder, needs
-an agent on a real lane. Set one up as described in the next section, then
-send it a real brief:
+Real work needs an agent on a real lane. Set one up as described in the
+next section, then send it a first real job. This one is the free,
+simulated shirt fundraiser from
+[tincanchoir.com/#try](https://tincanchoir.com/#try):
 
 ```sh
 # after setting [agents.lead] provider = "claude" (or "codex" or "muse")
-choir send lead "Summarize this folder in five lines"
+choir send lead '30 shirts cost $8 each plus $40 setup. What price per shirt raises $200 after costs? Show the math.'
 choir run --once
 choir inbox you
 ```
+
+Keep the single quotes. Inside double quotes, your shell would treat `$8`
+and `$40` as variables and send the question with the dollar amounts
+missing. The answer should come back as $16 per shirt: costs are
+30 × $8 + $40 = $280, the goal is $280 + $200 = $480, and $480 ÷ 30 = $16.
 
 That turn runs under your own provider subscription and its normal
 permission settings.
