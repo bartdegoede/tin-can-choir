@@ -84,21 +84,32 @@ class Bridge:
                 quota.refresh_codex(crew)
         readings = quota.read(crew.home)
         counts, held = self.store.counts(), self.store.holds()
-        lines = ["Shared subscription windows. Each provider is one pool across its agents."]
-        for provider in sorted(pools):
-            members = []
+
+        def members(provider):
+            out = []
             for a in crew.agents.values():
                 if a.provider != provider:
                     continue
                 count = counts.get(a.name, {})
                 state = "paused" if a.name in held else "busy" if count.get("in_turn") else "idle"
-                members.append(f"{a.name} ({a.model or 'default'}, {state}, {count.get('unread', 0)} queued)")
-            lines.append(f"{provider}: {quota.describe(readings.get(provider))}. " + ", ".join(members))
+                out.append(f"{a.name} ({a.model or 'default'}, {state}, {count.get('unread', 0)} queued)")
+            return ", ".join(out)
+
+        lines = ["Shared subscription windows. Each provider is one pool across its agents."]
+        for provider in sorted(pools):
+            lines.append(f"{provider}: {quota.describe(readings.get(provider))}. " + members(provider))
         lines.append("Plan for useful completions through reset. Compare Prime Radiant model fit, "
                      "likely rework, queued demand and quota used versus time elapsed in both windows. "
                      "Use spare capacity for independent tasks. Reserve room for review and follow-up. "
                      "Reassess on replies or failures. Stale or missing limits are unknown. "
                      "Scarcity does not authorize metered spending.")
+        own = members("local")
+        if own:
+            lines.append(f"Local models: {own}. They have no per-use cost and use no subscription "
+                         "allowance. They see only the text you send and cannot open files. "
+                         "Their quality is not measured here. Send self-contained tasks, state "
+                         "every requirement and check the answer. Each reply starts another turn "
+                         "for you, so combine small tasks.")
         return "\n\n" + "\n".join(lines)
 
     # -- one agent, one turn

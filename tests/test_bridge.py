@@ -274,6 +274,21 @@ class NoGatewayFallback(unittest.TestCase):
             self.assertNotIn(text, prompts["scout"])
             self.assertIn(text, prompts["lead"])
 
+    def test_lead_is_told_about_local_models(self):
+        seen = []
+        self.bridge.provider_factory = lambda agent: FakeProvider(
+            lambda: self.store, lambda req, st: (seen.append(req.prompt),
+                                                 TurnResult(True, "ok", None, None))[1])
+        self.store.send("you", "lead", "first")
+        self.bridge.run_until_quiet()
+        self.assertNotIn("Local models", seen[-1])
+        self.crew.agents["helper"] = AgentConfig("helper", "local", model="vendor/own",
+                                                 base_url="http://127.0.0.1:9/v1")
+        self.store.send("you", "lead", "second")
+        self.bridge.run_until_quiet()
+        self.assertIn("helper (vendor/own, idle, 0 queued)", seen[-1])
+        self.assertIn("no per-use cost", seen[-1])
+
     def test_requests_withhold_every_crew_key_name(self):
         self.crew.agents["lead"].api_key_env = "Z_KEY_NAME"   # add a second, out of order
         self.crew.agents["extra"] = AgentConfig("extra", "vercel", model="v/m",
