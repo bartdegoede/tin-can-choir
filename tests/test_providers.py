@@ -374,7 +374,7 @@ class BaseTests(unittest.TestCase):
 
     def test_registry(self):
         self.assertEqual(set(PROVIDER_NAMES), {"offline", "claude", "codex", "muse",
-                                               "openrouter", "vercel", "gateway"})
+                                               "openrouter", "vercel", "gateway", "local"})
         for name in PROVIDER_NAMES:
             self.assertEqual(get_provider(name).name, name)
         with self.assertRaises(UnknownProvider):

@@ -232,6 +232,14 @@ class Gateways(CliCase):
             self.assertEqual(a.options(), {"api_key_env": "K",
                                            "base_url": "https://example.invalid/v1"})
 
+    def test_local_crew_parses_and_is_not_metered(self):
+        from choir.crew import parse_crew
+        a = parse_crew('[agents.h]\nprovider="local"\nmodel="m"\n'
+                       'base_url="http://model-server.local:1234/v1"\n', Path(self.home)).agents["h"]
+        self.assertFalse(a.metered)
+        self.assertTrue(a.endpoint)
+        self.assertEqual(a.options(), {"base_url": "http://model-server.local:1234/v1"})
+
     def test_literal_api_key_refused_without_echo(self):
         from choir.crew import parse_crew
         from choir.store import ChoirError

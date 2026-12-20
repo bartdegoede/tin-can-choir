@@ -2,7 +2,8 @@
 
 ``get_provider(name)`` returns an adapter; it never substitutes another one.
 ``openrouter``, ``vercel`` and ``gateway`` are remote and metered; they run
-only for agents assigned to them and are never a fallback.
+only for agents assigned to them and are never a fallback. ``local`` uses the
+same transport for the user's own model server.
 Some adapters also offer ``capacity()`` (allowance as the provider reports
 it, or ``None``); call it deliberately, since it may contact the service.
 """
@@ -29,7 +30,7 @@ _FACTORIES = {
 
 PROVIDER_NAMES = tuple(_FACTORIES)
 LOCAL_PROVIDERS = ("offline", "claude", "codex", "muse")
-METERED_PROVIDERS = tuple(_GATEWAYS)
+METERED_PROVIDERS = tuple(n for n in _GATEWAYS if n != "local")
 
 
 class UnknownProvider(ValueError):

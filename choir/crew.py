@@ -13,11 +13,13 @@ from .store import RESERVED, ChoirError, Store
 CREW_FILE = "crew.toml"
 DB_FILE = "choir.db"
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
-# Local subscription lanes, the offline demo, and deliberate remote gateways.
-KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel", "gateway")
+# Local subscription lanes, the offline demo, deliberate remote gateways, and
+# the user's own model server.
+KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel", "gateway",
+                   "local")
 METERED_PROVIDERS = ("openrouter", "vercel", "gateway")
 # Reached over HTTP: text in, text out. These agents have no tools.
-ENDPOINT_PROVIDERS = METERED_PROVIDERS
+ENDPOINT_PROVIDERS = METERED_PROVIDERS + ("local",)
 BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url")
 
 
@@ -28,8 +30,8 @@ class AgentConfig:
     model: str | None = None          # None = the provider CLI default
     effort: str | None = None         # None = the provider CLI default
     workdir: str = "."
-    api_key_env: str | None = None    # gateways: NAME of the env var, never the key
-    base_url: str | None = None       # gateways: explicit endpoint
+    api_key_env: str | None = None    # endpoints: NAME of the env var, never the key
+    base_url: str | None = None       # endpoints: explicit URL
     extra: dict = field(default_factory=dict)
 
     @property

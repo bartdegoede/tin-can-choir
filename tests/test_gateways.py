@@ -6,6 +6,7 @@ The key below is synthetic.
 
 import json
 import os
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -257,6 +258,86 @@ class Redirects(GatewayCase):
         f = self.turn(self.provider()).failure
         self.assertEqual(f.kind, "unsupported")
         self.assertIn("unnamed location", f.detail)
+
+
+class LocalServer(GatewayCase):
+    """``local``: the user's own model server. No key needed, nothing billed."""
+
+    def local(self, **cfg):
+        return get_provider("local", {"base_url": self.stub.url, **cfg})
+
+    def test_no_key_sends_no_authorization(self):
+        r = self.turn(self.local(), effort="none")
+        self.assertTrue(r.ok, r.failure)
+        (req,) = self.stub.requests
+        self.assertNotIn("Authorization", req["headers"])
+        self.assertEqual(req["json"], {"model": SLASH_MODEL, "reasoning_effort": "none",
+                                       "messages": [{"role": "user", "content": "Say ack."}]})
+
+    def test_optional_key(self):
+        self.assertTrue(self.turn(self.local(api_key_env=ENV)).ok)
+        self.assertEqual(self.stub.requests[-1]["headers"]["Authorization"], f"Bearer {KEY}")
+        self.stub.requests.clear()
+        del os.environ[ENV]
+        r = self.turn(self.local(api_key_env=ENV))
+        self.assertEqual(r.failure.kind, "auth", "a named key that is unset is a mistake")
+        self.assertEqual(self.stub.requests, [])
+
+    def test_needs_base_url_and_model(self):
+        self.assertEqual(self.turn(get_provider("local")).failure.kind, "unsupported")
+        self.assertEqual(self.turn(self.local(), model=None).failure.kind, "unsupported")
+        self.assertEqual(self.stub.requests, [])
+
+    def test_plain_http_stays_on_the_local_network(self):
+        for url in ("http://localhost:1234/v1", "http://127.0.0.1/v1", "http://127.8.8.8/v1",
+                    "http://[::1]:1234/v1", "http://10.0.0.5/v1", "http://172.16.0.1/v1",
+                    "http://172.31.255.1/v1", "http://192.168.1.5:1234/v1",
+                    "http://169.254.1.1/v1", "http://100.64.0.1/v1", "http://100.127.0.1/v1",
+                    "http://[fd00::1]/v1", "http://[fe80::1]/v1",
+                    "http://model-server.local:1234/v1", "http://MODEL-SERVER.LOCAL/v1",
+                    "https://models.example.com/v1"):
+            with self.subTest(accepted=url):
+                self.assertTrue(self.local(base_url=url).detect().available)
+        for url in ("http://example.com/v1", "http://8.8.8.8/v1", "http://172.32.0.1/v1",
+                    "http://100.128.0.1/v1", "http://10.0.0.1.example.com/v1",
+                    "http://model-server.local.example.com/v1", "http://local/v1",
+                    "http://10.0.0.1@example.com/v1", "http://[2001:db8::1]/v1",
+                    "ftp://localhost/v1"):
+            with self.subTest(refused=url):
+                r = self.turn(self.local(base_url=url))
+                self.assertEqual(r.failure.kind, "unsupported")
+                self.assertIn("https", r.failure.detail)
+
+    def test_proxy_settings_are_ignored(self):
+        code = ("import sys; from choir.providers import TurnRequest, get_provider; "
+                "r = get_provider('local', {'base_url': sys.argv[1]}).run_turn("
+                "TurnRequest('a', 'hi', '.', model='m', timeout_s=10)); "
+                "print(r.ok, r.failure)")
+        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
+        out = subprocess.run([sys.executable, "-c", code, self.stub.url], cwd=ROOT, text=True,
+                             env={**env, "http_proxy": "http://127.0.0.1:9"},
+                             capture_output=True, timeout=30)
+        self.assertEqual(out.stdout.strip(), "True None", out.stderr)
+
+    def test_detect_describes_access_without_a_call(self):
+        st = self.local().detect()
+        self.assertTrue(st.available, st.notes)
+        self.assertIs(st.features["metered"], False)
+        self.assertIs(st.features["remote"], False)
+        text = " ".join(st.notes)
+        self.assertIn("127.0.0.1", text)
+        self.assertNotIn("billed by", text)
+        self.assertNotIn("unencrypted", text)
+        lan = self.local(base_url="http://10.0.0.5/v1", api_key_env=ENV).detect()
+        self.assertIn("unencrypted", " ".join(lan.notes))
+        self.assertEqual(self.stub.requests, [])
+
+    def test_unreachable_names_the_host(self):
+        url = self.stub.url
+        self.stub.close()
+        f = self.turn(self.local(base_url=url)).failure
+        self.assertEqual(f.kind, "crash")
+        self.assertIn("127.0.0.1", f.detail)
 
 
 class ResetDurations(GatewayCase):
