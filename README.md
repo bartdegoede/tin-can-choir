@@ -65,6 +65,7 @@ You or an agent can add a local observation without sending mail.
 ```sh
 choir report ID --task review --outcome "needs correction" --evidence "Reproduced on retry, trace 3"
 choir work --task review
+choir memory --task review
 ```
 
 Replace `ID` with the brief ID. Use `--related OTHER_ID` to link follow-up
@@ -72,6 +73,12 @@ work. Reports preserve the author and earlier observations. They do not
 change delivery or trigger a worker. The author is self-reported. Keep
 secrets out of reports. An exit code or a reply alone cannot establish
 acceptance. Unreported model settings and outcomes remain unknown.
+
+After checking a reply, the sender can record a task and outcome on the
+original brief. `choir memory` shows up to 20 recent assessments in this
+project. Filter by task or by the model that ran with `--model ID`.
+`choir capabilities` shows the latest five alongside model and quota data.
+See [which assignments appear](docs/capabilities.md#project-assessments).
 
 ## Agent board
 

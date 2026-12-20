@@ -68,3 +68,70 @@ class Observations(unittest.TestCase):
         self.assertEqual(self.read("--id", other.id)["assignments"][0]["linked_from"], [self.msg.id])
         self.assertTrue(self.read("--limit", "1")["more"])
         self.assertEqual(self.read("--offset", "1")["assignments"][0]["id"], self.msg.id)
+
+    def assess(self, task="review", outcome="accepted", reporter="lead"):
+        args = self.parser.parse_args(["report", self.msg.id, "--task", task,
+                                       "--outcome", outcome, "--evidence", "private trace"])
+        with self.s._tx() as db:
+            report(db, args, reporter)
+
+    def memory(self, **options):
+        from choir.observations import memory
+        with self.s._db() as db:
+            return memory(db, **options)
+
+    def test_only_commissioner_after_result_and_actual_run(self):
+        self.assess(outcome="planned")
+        self.s.fail_turn(self.s.claim_wake("helper", provider="gateway").id, "crash", "retry")
+        turn = self.s.claim_wake("helper", provider="gateway")
+        self.s.complete_turn(turn.id, "private reply", model="actual",
+                             usage={"input_tokens": 12, "raw": "private metadata"})
+        self.assess(reporter="helper")
+        self.assertEqual(self.memory(), [])
+        unread = self.s.has_unread()
+        self.assess()
+        self.assess(task="testing", outcome="required edits")
+        row, = self.memory(task="testing", model="actual")
+        self.assertEqual(self.memory(), [row])
+        self.assertEqual(row["id"], self.msg.id)
+        self.assertEqual(row["outcome"], "required edits")
+        self.assertEqual(row["usage"], {"input_tokens": 12})
+        self.assertEqual(row["requested_effort"], "low")
+        self.assertEqual(row["provider"], "gateway")
+        self.assertGreaterEqual(row["time_to_reply_s"], 0)
+        self.assertNotIn("private", str(row))
+        self.assertEqual(self.memory(task="review"), [])
+        self.assertEqual(self.memory(model="selected"), [])
+        self.assertEqual(self.s.has_unread(), unread)
+        self.assertEqual(len(self.read("--id", self.msg.id)["assignments"][0]["reports"]), 4)
+
+    def test_no_fallback_to_requested_model_or_unrelated_receipt(self):
+        self.s.complete_turn(self.s.claim_wake("helper", provider="codex").id, "ok")
+        self.assess()
+        self.assertEqual(self.memory(receipts=[dict(id=self.msg.id, model="wrong",
+                                                    provider="other", code=0)]), [])
+
+    def test_delegated_reply_does_not_grade_the_first_model(self):
+        turn = self.s.claim_wake("helper", provider="claude")
+        self.s.send("helper", "review", "please check", parent=self.msg.id)
+        self.s.complete_turn(turn.id, "waiting", model="first")
+        self.s.reply(self.msg.id, "helper", "finished")
+        self.assess()
+        self.assertEqual(self.memory(), [])
+
+    def test_listener_skips_ambiguous_successes(self):
+        self.s.reply(self.msg.id, "helper", "finished")
+        self.assess()
+        run = dict(id=self.msg.id, model="actual", provider="tool", code=0)
+        self.assertEqual(self.memory(receipts=[run, run]), [])
+        self.assertEqual(self.memory(receipts=[dict(run, code=1)]), [])
+        self.assertEqual(self.memory(receipts=[run])[0]["model"], "actual")
+
+    def test_assessments_do_not_expose_a_key_echoed_as_model(self):
+        from unittest.mock import patch
+        agent = AgentConfig("helper", "gateway", api_key_env="TEST_GATEWAY_KEY")
+        turn = self.s.claim_wake("helper", provider="gateway")
+        self.s.complete_turn(turn.id, "ok", model="example/private-value")
+        self.assess()
+        with patch.dict("os.environ", TEST_GATEWAY_KEY="private-value"):
+            self.assertEqual(self.memory(agents=[agent]), [])
