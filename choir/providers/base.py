@@ -143,6 +143,18 @@ def build_prompt(agent: str, messages: list[dict], command: str | None = None) -
     )
 
 
+def build_text_prompt(agent: str, messages: list[dict]) -> str:
+    """The whole prompt for an agent without tools. It names no commands,
+    because a model that cannot run them may return one as its answer."""
+    blocks = "\n\n".join(format_message(m) for m in messages)
+    return (
+        f"You are '{agent}', one agent in a small crew that passes notes over "
+        f"{identity.PRODUCT_NAME}. New mail for you:\n\n{blocks}\n\n"
+        "You have no tools and cannot run commands or open files. Write only the "
+        "answer itself. Your text is delivered as your reply."
+    )
+
+
 def parse_messages(prompt: str) -> list[dict]:
     """Read message headers back out of a prompt built by ``build_prompt``."""
     out = []

@@ -105,6 +105,8 @@ class Bridge:
     def _prompt(self, agent: str, message_ids: list[str]) -> str:
         msgs = [self.store.get(i).as_dict() for i in message_ids]
         base = _base()
+        if self.crew.agents[agent].endpoint:
+            return base.build_text_prompt(agent, msgs)
         prompt = base.build_prompt(agent, msgs) + self._context(agent, msgs)
         with self.store._db() as db:
             pending = briefing(db, agent)
