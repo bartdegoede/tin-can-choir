@@ -201,6 +201,7 @@ def render_json(home, crew, provider_statuses, observed):
         remote = provider in METERED_PROVIDERS or features.get("metered")
         lane = ("remote, metered (billed by the gateway)" if remote else
                 "offline demo" if provider == "offline" else
+                "local model, no per-use billing" if provider == "local" else
                 "local subscription" if provider in VENDORS else "unknown provider")
         recent = observed.get(name, {})
         configured = _get(agent, "model")
@@ -302,8 +303,8 @@ def _statuses(agents):
 
     statuses = {}
     for agent in agents.values():
-        # Two agents on the same gateway can have different credentials.
-        key = (agent.provider, agent.name) if agent.metered else agent.provider
+        # Two agents on the same provider can have different endpoints and credentials.
+        key = (agent.provider, agent.name) if agent.endpoint else agent.provider
         if key in statuses:
             continue
         try:

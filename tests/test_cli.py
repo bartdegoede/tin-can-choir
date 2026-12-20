@@ -279,6 +279,21 @@ class Gateways(CliCase):
         self.assertIn("remote, metered", page)
         self.assertNotIn(self.SECRET, page)
 
+    def test_local_agent_is_never_called_metered(self):
+        (Path(self.home) / "crew.toml").write_text(
+            '[agents.helper]\nprovider = "local"\nmodel = "vendor/model-x"\n'
+            'base_url = "http://127.0.0.1:9/v1"\n', encoding="utf-8")
+        for argv in (("status",), ("board",), ("capabilities",)):
+            code, out, err = run(*argv, env=self.env)
+            self.assertEqual(code, 0, (argv, err))
+            self.assertIn("local model, no per-use billing", out, argv)
+            self.assertNotIn("remote, metered", out, argv)
+            self.assertNotIn("billed", out, argv)
+        html_path = Path(self.tmp.name) / "board.html"
+        run("board", "--html", str(html_path), env=self.env)
+        self.assertIn("Local model", html_path.read_text())
+        self.assertNotIn("metered", html_path.read_text())
+
     def test_lane_label_comes_from_features(self):
         from choir.board import lane_label
         self.assertEqual(lane_label("claude", {})[1], False)
@@ -294,6 +309,7 @@ class Gateways(CliCase):
         from choir.crew import parse_crew
         self.assertFalse(any(a.metered for a in parse_crew(toml, Path(other)).agents.values()))
         self.assertIn('# provider = "openrouter"', toml)
+        self.assertIn('# provider = "local"', toml)
         self.assertIn("# api_key_env", toml)
 
 

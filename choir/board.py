@@ -20,6 +20,7 @@ NOT_REPORTED = "not reported by provider"
 LANE_METERED = "remote, metered (billed by the gateway)"
 LANE_LOCAL = "local subscription"
 LANE_OFFLINE = "offline demo"
+LANE_OWN = "local model, no per-use billing"
 
 
 def lane_label(provider: str, features: dict | None) -> tuple[str, bool]:
@@ -27,7 +28,7 @@ def lane_label(provider: str, features: dict | None) -> tuple[str, bool]:
     f = features or {}
     if f.get("metered") or f.get("remote"):
         return LANE_METERED, True
-    return (LANE_OFFLINE if provider == "offline" else LANE_LOCAL), False
+    return {"offline": LANE_OFFLINE, "local": LANE_OWN}.get(provider, LANE_LOCAL), False
 
 PRIME_RADIANT_CREDIT = {
     "text": '"Model Capabilities" by Prime Radiant',
@@ -200,7 +201,7 @@ def _time(value, *, short=False) -> str:
 
 _PROVIDERS = {"offline": "Offline demo", "claude": "Claude Code", "codex": "Codex",
               "muse": "Muse Code", "openrouter": "OpenRouter", "vercel": "Vercel AI Gateway",
-              "gateway": "API gateway"}
+              "gateway": "API gateway", "local": "Local model"}
 
 
 def _badge(state: str) -> str:

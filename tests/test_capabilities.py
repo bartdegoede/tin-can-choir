@@ -149,6 +149,17 @@ class CapabilityTests(unittest.TestCase):
                 self.assertIn("remote, metered", row["lane"])
                 self.assertNotIn("private", json.dumps(row))
 
+    def test_local_endpoints_are_checked_per_agent_without_a_key(self):
+        from choir.crew import AgentConfig
+
+        agents = {n: AgentConfig(n, "local", model="vendor/m", base_url=url) for n, url in
+                  (("near", "http://127.0.0.1:9/v1"), ("far", "http://example.com/v1"))}
+        rows = {r["agent"]: r for r in
+                cap.render_json(self.home, agents, cap._statuses(agents), {})["agents"]}
+        self.assertTrue(rows["near"]["provider_available"])
+        self.assertFalse(rows["far"]["provider_available"])
+        self.assertEqual(rows["near"]["lane"], "local model, no per-use billing")
+
     def test_real_store(self):
         from choir.store import Store
 
