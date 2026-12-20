@@ -92,6 +92,7 @@ Set the provider for each agent in `.choir/crew.toml`.
 | `codex` | Codex CLI with an active sign-in. Use a Git repository or a directory Codex trusts. |
 | `muse` | Muse Code CLI with an active sign-in. |
 | `openrouter`, `vercel`, `gateway` | A model ID and an API key. Custom OpenAI-compatible endpoints also require `base_url`. |
+| `local` | Your own OpenAI-compatible model server, a model ID and `base_url`. The API key is optional. |
 
 For command-line providers, omit `model` and `effort` to use the tool’s defaults. Tin Can Choir runs these tools locally. The tools can send prompts and project data to their providers.
 
@@ -103,6 +104,22 @@ provider = "openrouter"
 model = "vendor/model-id"          # Replace with the provider's model ID.
 api_key_env = "OPENROUTER_API_KEY" # Environment variable name only.
 ```
+
+### Local models
+
+A `local` agent sends text to a model server that you run, such as LM Studio or Ollama. The server can be on this computer or on your network. There is no per-use billing. Like gateway agents, it returns text and cannot open files, so include everything it needs in the request.
+
+```toml
+[agents.helper]
+provider = "local"
+model = "vendor/model-id"                     # As the server names it.
+base_url = "http://model-server.local:1234/v1"
+effort = "low"                                # Optional. Accepted values depend on the server.
+```
+
+Start the server and load the model yourself. Load it with enough context for the request, the model's reasoning and the answer. A server can drop part of a long request without reporting it. Compare the token counts in `choir work --id ID` with the context size you loaded.
+
+Claude Code and Codex agents see which local models are available and decide when to use them. Check the answers. Tin Can Choir does not measure their quality. If the server is unreachable twice, the agent pauses until you run `choir resume helper`.
 
 ## If a task stops
 

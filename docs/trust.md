@@ -25,6 +25,10 @@ A gateway agent sends the prompt to the configured endpoint. This can include me
 
 Store the key in an environment variable and put its name in `api_key_env`. The adapter includes the key in the authorization header and rejects redirects. Check the configured URL before sending work. Both user and agent requests can incur charges.
 
+## Local models
+
+A `local` agent sends the same content to the model server in `base_url`. The server can be another computer on your network. Plain `http` is accepted for private addresses and `.local` names, so prompts, answers and any API key can travel unencrypted. Model servers can also log requests, and one that listens on the network without a key accepts requests from other devices. Use `https` or a server on this computer if that matters for the project.
+
 ## Optional model data
 
 `choir capabilities fetch` downloads a public file from Prime Radiant. It does not send project messages or credentials. See [Model capabilities](capabilities.md).

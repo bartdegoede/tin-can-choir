@@ -14,7 +14,7 @@ Tin Can Choir uses Python 3.11 or later and the standard library. Each project h
 
 ```toml
 [agents.lead]
-provider = "offline"     # offline | claude | codex | muse | openrouter | vercel | gateway
+provider = "offline"     # offline | claude | codex | muse | openrouter | vercel | gateway | local
 # model and effort are optional. Absent = the provider CLI default.
 # The bus never picks or substitutes these.
 workdir = "."
@@ -163,6 +163,20 @@ Rules:
   reply (rule on auto replies). It has no tools, no workdir access.
   Its prompt contains its messages and no commands, because it cannot run them.
 - Tests use a local `http.server` stub on 127.0.0.1 only. No real calls.
+
+### The user's own model server
+
+`local` uses the same transport with these differences.
+
+- `base_url` and `model` are required. `api_key_env` is optional. Without it, no
+  Authorization header is sent.
+- Plain `http` is accepted for loopback, private, link-local and shared
+  (`100.64.0.0/10`) addresses and for names ending in `.local`. The check uses
+  the configured text and does not resolve names. Proxy settings are ignored.
+- `metered` and `remote` are False. The label is "local model, no per-use billing".
+- If the server reports an empty answer or `finish_reason` of `length`, the reply
+  starts with a bracketed note that says so. The turn is still `ok`, and the
+  sender decides what to do with it.
 
 ## Capabilities (capabilities.py)
 
