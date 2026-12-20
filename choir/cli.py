@@ -65,6 +65,14 @@ def cmd_work(args):
         _out(json.dumps(work(db, args), indent=2))
 
 
+def cmd_memory(args):
+    from .observations import memory
+    crew = _crew(args)
+    with crew.store()._db() as db:
+        items = memory(db, task=args.task, model=args.model, agents=crew.agents.values())
+    _out(json.dumps(items, indent=2))
+
+
 def cmd_report(args):
     from .observations import report
     store = _crew(args).store()
@@ -408,7 +416,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(fn=fn)
         return sp
 
-    from .observations import add_commands
+    from .observations import add_commands, add_memory
+    add_memory(sub).set_defaults(fn=cmd_memory)
     work, report = add_commands(sub)
     work.set_defaults(fn=cmd_work)
     report.set_defaults(fn=cmd_report)

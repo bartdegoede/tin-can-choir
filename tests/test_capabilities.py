@@ -161,7 +161,7 @@ class CapabilityTests(unittest.TestCase):
         turn = store.claim_wake("singer", provider="claude")
         store.fail_turn(turn.id, "quota", "private", reset_at="2030-01-01T00:00:00Z")
         self.cache()
-        view = self.view(**cap._observations(self.home, self.crew))
+        view = self.view(**cap._observations(store, self.crew))
         row = view["agents"][0]
         self.assertEqual(row["sheet_id"], "anthropic/pretend-can")
         self.assertEqual(row["capacity"], "held")
