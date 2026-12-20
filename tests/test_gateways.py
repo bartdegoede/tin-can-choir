@@ -332,6 +332,21 @@ class LocalServer(GatewayCase):
         self.assertIn("unencrypted", " ".join(lan.notes))
         self.assertEqual(self.stub.requests, [])
 
+    def test_unfinished_answers_say_so(self):
+        cut = completion("half an ans", "m", RAW_USAGE)
+        cut["choices"][0]["finish_reason"] = "length"
+        self.stub.reply(200, cut)
+        r = self.turn(self.local())
+        self.assertTrue(r.ok, "the sender decides what a partial answer is worth")
+        note, _, text = r.text.partition("\n\n")
+        self.assertIn("token limit", note)
+        self.assertEqual(text, "half an ans")
+        self.assertEqual(r.usage, RAW_USAGE)
+        self.stub.reply(200, completion("", "m"))
+        self.assertIn("no answer text", self.turn(self.local()).text)
+        self.stub.reply(200, completion("whole", "m"))
+        self.assertEqual(self.turn(self.local()).text, "whole")
+
     def test_unreachable_names_the_host(self):
         url = self.stub.url
         self.stub.close()

@@ -242,7 +242,10 @@ class GatewayProvider:
             if isinstance(obj, dict) and obj.get("error"):
                 message = _error_text(obj)
                 return _fail(classify(message).kind, f"{self.label}: {message}", key)
-            text = obj["choices"][0]["message"].get("content") or ""
+            choice = obj["choices"][0]
+            text = choice["message"].get("content") or ""
+            if local:
+                text = _mark_unfinished(str(text), choice.get("finish_reason"))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return _fail("crash", f"{self.label} returned an unreadable response", key)
         # Usage is the gateway's own object, stored unchanged (shapes differ by
@@ -275,6 +278,16 @@ class GatewayProvider:
         if code in (400, 404):
             return _fail("unsupported", detail, key)
         return _fail("crash", detail, key)
+
+
+def _mark_unfinished(text: str, finish_reason) -> str:
+    """Pass on what the server reported about an answer it did not finish."""
+    if not text.strip():
+        return f"[choir: the server returned no answer text, finish_reason={finish_reason}]"
+    if finish_reason == "length":
+        return ("[choir: incomplete, the server stopped at its token limit, "
+                "finish_reason=length]\n\n" + text)
+    return text
 
 
 def _key(env_name: str | None, env: dict | None = None) -> str | None:
