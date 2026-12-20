@@ -161,6 +161,7 @@ Rules:
   reported; `model` as reported by the response.
 - G6 Text-only: a gateway turn returns text; the bridge auto-posts it as the
   reply (rule on auto replies). It has no tools, no workdir access.
+  Its prompt contains its messages and no commands, because it cannot run them.
 - Tests use a local `http.server` stub on 127.0.0.1 only. No real calls.
 
 ## Capabilities (capabilities.py)

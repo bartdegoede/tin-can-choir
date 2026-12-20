@@ -363,6 +363,15 @@ class BaseTests(unittest.TestCase):
         self.assertNotIn("eyJabc", s)
         self.assertLessEqual(len(s), 240)
 
+    def test_text_prompt_has_the_mail_and_no_commands(self):
+        msgs = [dict(id="m_1", kind="brief", sender="lead", thread="m_1", body="Summarize this.")]
+        p = base.build_text_prompt("scout", msgs)
+        self.assertEqual(parse_messages(p)[0]["body"], "Summarize this.")
+        self.assertIn("'scout'", p)
+        self.assertIn("no tools", p)
+        for command in (base.bus_command(), " reply ", " send ", "--parent"):
+            self.assertNotIn(command, p)
+
     def test_registry(self):
         self.assertEqual(set(PROVIDER_NAMES), {"offline", "claude", "codex", "muse",
                                                "openrouter", "vercel", "gateway"})

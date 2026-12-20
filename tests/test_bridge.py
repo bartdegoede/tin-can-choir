@@ -256,6 +256,24 @@ class NoGatewayFallback(unittest.TestCase):
         self.assertTrue(replies[0].auto)
         self.assertEqual(replies[0].body, "gateway answer")
 
+    def test_text_only_agent_is_not_shown_commands(self):
+        captured = []
+
+        def factory(agent):
+            p = self.factory(agent)
+            orig = p.run_turn
+            p.run_turn = lambda req: (captured.append(req), orig(req))[1]
+            return p
+        self.bridge.provider_factory = factory
+        self.store.send("you", "scout", "summarise")
+        self.store.send("you", "lead", "plan")
+        self.bridge.run_until_quiet()
+        prompts = {r.agent: r.prompt for r in captured}
+        self.assertIn("summarise", prompts["scout"])
+        for text in ("--parent", "capabilities", "Crew:"):
+            self.assertNotIn(text, prompts["scout"])
+            self.assertIn(text, prompts["lead"])
+
     def test_requests_withhold_every_crew_key_name(self):
         self.crew.agents["lead"].api_key_env = "Z_KEY_NAME"   # add a second, out of order
         self.crew.agents["extra"] = AgentConfig("extra", "vercel", model="v/m",

@@ -16,6 +16,8 @@ NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 # Local subscription lanes, the offline demo, and deliberate remote gateways.
 KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel", "gateway")
 METERED_PROVIDERS = ("openrouter", "vercel", "gateway")
+# Reached over HTTP: text in, text out. These agents have no tools.
+ENDPOINT_PROVIDERS = METERED_PROVIDERS
 BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url")
 
 
@@ -33,6 +35,10 @@ class AgentConfig:
     @property
     def metered(self) -> bool:
         return self.provider in METERED_PROVIDERS
+
+    @property
+    def endpoint(self) -> bool:
+        return self.provider in ENDPOINT_PROVIDERS
 
     def options(self) -> dict[str, str]:
         """Per-agent provider settings for TurnRequest.options (names, never keys)."""

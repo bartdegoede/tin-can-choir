@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed the prompt for agents without tools. It no longer lists `choir` commands, which a model could return as its answer.
+
 ## 0.1.0 (2026-12-19)
 
 - Added project-specific agent configuration and SQLite message storage.
