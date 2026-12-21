@@ -6,6 +6,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .identity import DEFAULT_HOME_DIRNAME, HOME_ENV
 from .store import RESERVED, ChoirError, Store
@@ -21,6 +22,7 @@ METERED_PROVIDERS = ("openrouter", "vercel", "gateway")
 # Reached over HTTP: text in, text out. These agents have no tools.
 ENDPOINT_PROVIDERS = METERED_PROVIDERS + ("local",)
 BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url")
+_LOOPBACK = ("localhost", "127.0.0.1", "::1")
 
 
 @dataclass
@@ -54,10 +56,43 @@ class AgentConfig:
         return out
 
 
+@dataclass(frozen=True)
+class ServerLimit:
+    """How many turns the agents on one local model server may run at once."""
+    host: str
+    agents: tuple[str, ...]
+    parallel: int
+
+
+def _host(name: str | None) -> str | None:
+    """One spelling per host. Compared as text; names are never resolved."""
+    name = (name or "").lower()
+    return "localhost" if name in _LOOPBACK else name or None
+
+
+def _server(agent: AgentConfig) -> str | None:
+    if agent.provider != "local":
+        return None
+    try:
+        return _host(urlsplit(agent.base_url or "").hostname)
+    except ValueError:      # not a URL; the turn reports it
+        return None
+
+
 @dataclass
 class Crew:
     home: Path
     agents: dict[str, AgentConfig]
+    servers: dict[str, int] = field(default_factory=dict)   # host -> turns at once
+
+    def server_limit(self, name: str) -> ServerLimit | None:
+        """The limit ``name`` shares with every local agent on the same host.
+        Ports are ignored: two servers on one machine share its memory."""
+        host = _server(self.agents[name])
+        if host is None:
+            return None
+        return ServerLimit(host, tuple(n for n, a in self.agents.items() if _server(a) == host),
+                           self.servers.get(host, 1))
 
     @property
     def db_path(self) -> Path:
@@ -81,6 +116,32 @@ def find_home(start: Path | None = None) -> Path:
         if (d / DEFAULT_HOME_DIRNAME / CREW_FILE).is_file():
             return d / DEFAULT_HOME_DIRNAME
     return here / DEFAULT_HOME_DIRNAME
+
+
+def _parse_servers(tables) -> dict[str, int]:
+    if not isinstance(tables, dict):
+        raise ChoirError('Write server settings as a table, for example [servers."HOST"].')
+    servers: dict[str, int] = {}
+    for name, table in tables.items():
+        where = f'[servers."{name}"]'
+        nested = [k for k, v in table.items() if isinstance(v, dict)] \
+            if isinstance(table, dict) else []
+        if nested:
+            raise ChoirError(f"[servers.{name}.{nested[0]}] needs quotes around the host name: "
+                             f'[servers."{name}.{nested[0]}"].')
+        if "/" in name or name.count(":") == 1:
+            raise ChoirError(f"{where}: use the host name only, without http:// or a port.")
+        value = table.get("parallel") if isinstance(table, dict) else None
+        if type(value) is not int or value < 1:
+            raise ChoirError(f"{where} needs parallel, a whole number of 1 or more.")
+        unknown = [k for k in table if k != "parallel"]
+        if unknown:
+            raise ChoirError(f"{where} has an unknown setting: {unknown[0]}.")
+        host = _host(name)
+        if host in servers:
+            raise ChoirError(f"{where} names the same host as another [servers] table.")
+        servers[host] = value
+    return servers
 
 
 def parse_crew(text: str, home: Path) -> Crew:
@@ -110,7 +171,7 @@ def parse_crew(text: str, home: Path) -> Crew:
                              'api_key_env = "OPENROUTER_API_KEY".')
         extra = {k: v for k, v in table.items() if k not in BASE_KEYS}
         agents[name] = AgentConfig(name=name, extra=extra, **base)
-    return Crew(home=home, agents=agents)
+    return Crew(home=home, agents=agents, servers=_parse_servers(data.get("servers", {})))
 
 
 def load_crew(home: Path | None = None) -> Crew:
@@ -154,6 +215,11 @@ TEMPLATE_FOOTER = """
 # provider = "local"
 # model = "vendor/model-name"        # as the server names it
 # base_url = "http://localhost:1234/v1"
+#
+# Local agents on the same host take turns. To let a host run more at once:
+#
+# [servers."localhost"]
+# parallel = 2
 """
 
 
