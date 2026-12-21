@@ -335,18 +335,58 @@ def _capability_credit():
         return None
 
 
-def cmd_board(args):
-    from .board import render_html, render_text, snapshot
+def _board_page(args, *, live: bool = False) -> str:
+    from .board import render_html, snapshot
     crew = _crew(args)
     snap = snapshot(crew, crew.store(), features=_lane_features(crew.agents))
-    if not args.html:
-        _out(render_text(snap))
+    stamp = datetime.now(timezone.utc).strftime(f"%Y-%m-%d %H:%M{':%S' if live else ''} UTC")
+    return render_html(snap, credit=_capability_credit(), generated_at=stamp, live=live)
+
+
+def _serve_board(args) -> int:
+    from .board_server import BoardServer
+    # Reload this project's config on each request, even if a parent also has a crew.
+    args.home = _crew(args).home.resolve()
+    try:
+        server = BoardServer(lambda: _board_page(args, live=True), port=args.serve,
+                             allow_hosts=args.allow_host,
+                             on_error=lambda exc: sys.stderr.write(f"{COMMAND}: {exc}\n"))
+    except ValueError as exc:
+        raise ChoirError(f"--allow-host: {exc}") from None
+    except OSError as exc:
+        raise ChoirError(f"cannot listen on port {args.serve}: {exc.strerror}. "
+                         "Choose another with --serve PORT") from None
+    with server:
+        _out(f"Board: http://127.0.0.1:{server.server_address[1]}/  Press Ctrl-C to stop.")
+        sys.stdout.flush()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+def _port(value: str) -> int:
+    port = int(value)
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError("the port must be between 0 and 65535")
+    return port
+
+
+def cmd_board(args):
+    if args.serve is not None:
+        return _serve_board(args)
+    if args.allow_host:
+        raise ChoirError("--allow-host only applies with --serve")
+    if args.html:
+        path = Path(args.html)
+        path.write_text(_board_page(args), encoding="utf-8")
+        _out(f"wrote {path.name} (a static page; run again to refresh)")
         return 0
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    path = Path(args.html)
-    path.write_text(render_html(snap, credit=_capability_credit(), generated_at=stamp),
-                    encoding="utf-8")
-    _out(f"wrote {path.name} (a static page; run again to refresh)")
+    from .board import render_text, snapshot
+    crew = _crew(args)
+    snap = snapshot(crew, crew.store(), features=_lane_features(crew.agents))
+    _out(render_text(snap))
     return 0
 
 
@@ -507,7 +547,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--keep", action="store_true", help="keep the temp folder afterwards")
 
     sp = add("board", cmd_board, "activity and capacity view")
-    sp.add_argument("--html", metavar="PATH", help="write a static HTML page")
+    kind = sp.add_mutually_exclusive_group()
+    kind.add_argument("--html", metavar="PATH", help="write a static HTML page")
+    kind.add_argument("--serve", metavar="PORT", nargs="?", type=_port, const=8765,
+                      help="serve a page that updates itself, on this computer only (default port 8765)")
+    sp.add_argument("--allow-host", metavar="NAME", action="append", default=[],
+                    help="with --serve, also answer to this host name, for a proxy such as Tailscale Serve")
 
     sp = add("uninstall", cmd_uninstall, "preview or delete local project state")
     sp.add_argument("--yes", action="store_true")

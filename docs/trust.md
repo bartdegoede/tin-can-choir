@@ -4,6 +4,8 @@
 
 By default, Tin Can Choir stores messages, replies, turn records, failures and reported usage in `.choir/choir.db`. Agent settings are in `.choir/crew.toml`. Set `CHOIR_HOME` to use a different directory. All agents with access to the project database can read its threads.
 
+`choir board --serve` listens on `127.0.0.1` and has no sign-in. Other programs and users on this computer can open the page. It answers only to `localhost`, `127.0.0.1` and names given with `--allow-host`, so that other websites cannot read it through your browser. The page shows agent names, message IDs, usage and failure details, but no message text. It cannot send messages or change settings.
+
 The HTML board is a separate file. Deleting the state directory does not delete exported reports, provider records or files an agent created.
 
 ## Command-line tools

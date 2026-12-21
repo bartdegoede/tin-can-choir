@@ -88,6 +88,19 @@ The board shows running agents, messages queued for agents, delegated requests a
 
 The file includes agent names, message IDs and provider diagnostics. Review it before sharing.
 
+### Live board
+
+Run `choir board --serve` and open the address it prints. The page updates every 5 seconds until you press Ctrl-C. Use `--serve PORT` to replace the default port, 8765. The board is read-only and accepts connections only from this computer.
+
+To open it on another device, put a proxy that controls access in front of it and allow the host name it uses. For example, [Tailscale Serve](https://tailscale.com/kb/1312/serve) shares it with devices on your tailnet.
+
+```sh
+choir board --serve --allow-host my-mac.example.ts.net
+tailscale serve --bg --http=80 8765   # In another terminal.
+```
+
+The board has no sign-in. Anyone the proxy lets in can read it.
+
 ## Providers
 
 Set the provider for each agent in `.choir/crew.toml`.

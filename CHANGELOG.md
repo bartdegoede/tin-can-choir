@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `choir board --serve`, a read-only board that updates itself in the browser.
 - Added the `local` provider for OpenAI-compatible model servers on this computer or the local network.
 - Changed the prompt for agents without tools. It no longer lists `choir` commands, which a model could return as its answer.
 

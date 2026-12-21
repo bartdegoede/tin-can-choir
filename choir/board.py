@@ -248,7 +248,7 @@ def _agent(a: dict) -> str:
                     + _usage(a["usage"]))
     if a["capacity"] != NOT_REPORTED:
         info.append(f'<p>Shared subscription · {_e(a["capacity"])}</p>')
-    return f"""<details class="agent">
+    return f"""<details class="agent" data-key="{_e(a['name'])}">
 <summary class="columns">
 <span class="name"><b>{_e(a['name'])}</b><small>{_e(provider)}{billing}</small></span>
 {_badge(a['state'])}
@@ -280,7 +280,7 @@ def _turn(t: dict, lapsed: set[str]) -> str:
     model = _e(t["model"] or _PROVIDERS.get(t["provider"], t["provider"]) or "Model not reported")
     count = len(t["message_ids"])
     ended = f'<p>Ended {_time(t["ended_at"])}</p>' if t["ended_at"] else ""
-    return f"""<details class="turn">
+    return f"""<details class="turn" data-key="{_e(t['id'])}">
 <summary><span><b>{_e(t['agent'])}</b><small>{model}</small></span>
 {_badge(state)}<span class="when"><span class="sr">Started </span>{_time(t['started_at'], short=True)}</span></summary>
 <div class="extra"><p>Turn <code>{_e(t['id'])}</code></p>
@@ -290,7 +290,7 @@ def _turn(t: dict, lapsed: set[str]) -> str:
 
 def _failure(f: dict) -> str:
     reset = f'<p>Reset {_time(f["reset_at"])}</p>' if f["reset_at"] else ""
-    return f"""<details class="failure">
+    return f"""<details class="failure" data-key="{_e(f['id'])}">
 <summary><span><b>{_e(f['agent'])}</b> · {_e(f['kind'].replace('_', ' '))}
 <small>{_time(f['created_at'])}</small></span></summary>
 <div class="extra"><p>{_e(f['detail'])}</p>{reset}
@@ -310,7 +310,72 @@ def _metric(label: str, count: int, path: str, suffix: str = "") -> str:
             f'{label}</dt><dd>{count:,}{suffix}</dd></div>')
 
 
-def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "") -> str:
+# Fetches the page again and swaps in <main> when something changed. Rows the
+# reader expanded stay open, and keyboard focus stays on the same row.
+LIVE_SCRIPT = """
+(() => {
+  const every = 5000;
+  const main = () => document.querySelector("main");
+  const stamp = root => root.querySelector(".stamp");
+  const time = root => stamp(root).textContent.replace("Live · ", "");
+  const key = row => {
+    const outer = row.parentElement.closest("details");
+    return (outer ? key(outer) + "/" : "") + row.className + ":" + (row.dataset.key || "");
+  };
+  const content = root => {
+    const copy = root.cloneNode(true);
+    stamp(copy).remove();
+    return copy.innerHTML;
+  };
+  let shown = content(main()), updated = time(main()), timer;
+
+  function show(next) {
+    const latest = content(next);
+    updated = time(next);
+    if (latest === shown) {
+      stamp(main()).replaceWith(stamp(next));
+      return;
+    }
+    const open = new Set([...document.querySelectorAll("details[open]")].map(key));
+    const focused = document.activeElement.closest("summary");
+    const focusKey = focused && key(focused.parentElement);
+    main().replaceWith(next);
+    shown = latest;
+    for (const row of document.querySelectorAll("details")) {
+      row.open = open.has(key(row));
+      if (key(row) === focusKey) row.firstElementChild.focus({preventScroll: true});
+    }
+  }
+
+  // A visibility change can overlap a pending fetch, including its body read.
+  let generation = 0;
+  async function refresh() {
+    const request = ++generation;
+    clearTimeout(timer);
+    if (document.hidden) return;
+    try {
+      const reply = await fetch(location.href, {cache: "no-store", signal: AbortSignal.timeout(10000)});
+      if (!reply.ok) throw new Error(reply.status);
+      const html = await reply.text();
+      if (request !== generation) return;
+      const next = new DOMParser().parseFromString(html, "text/html");
+      show(document.adoptNode(next.querySelector("main")));
+    } catch {
+      if (request !== generation) return;
+      stamp(main()).textContent = "Not updating · Last read " + updated;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(refresh, every);
+  }
+
+  document.addEventListener("visibilitychange", refresh);
+  timer = setTimeout(refresh, every);
+})();
+"""
+
+
+def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "",
+                live: bool = False) -> str:
     c = credit or PRIME_RADIANT_CREDIT
     product = _e(snap["product"])
     agents = snap["agents"]
@@ -330,7 +395,10 @@ def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "
     turns = "".join(_turn(t, lapsed) for t in snap["turns"])
     failures = "".join(_failure(f) for f in snap["failures"])
     pending = "".join(_brief(b) for b in briefs)
-    stamp = f' · {_e(generated_at)}' if generated_at else ""
+    stamp = ("Live" if live else "Snapshot") + (f' · {_e(generated_at)}' if generated_at else "")
+    note = ("Updates every 5 seconds while <code>choir board --serve</code> is running." if live else
+            "Static snapshot. Run <code>choir board --html board.html</code> again to refresh.")
+    script = f"<script>{LIVE_SCRIPT}</script>" if live else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -343,7 +411,7 @@ def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "
 <g stroke="var(--bg)"><path d="M19 6q10 12 0 24M25 6q10 12 0 24M31 6q10 12 0 24"/></g>
 <ellipse cx="10" cy="18" rx="7" ry="13" fill="var(--bg)"/><circle cx="10" cy="18" r="1.5"/></g>
 </svg>{product}</div>
-<div class="stamp">Snapshot{stamp}</div></header>
+<div class="stamp">{stamp}</div></header>
 <div class="heading title"><h1>Agent board</h1></div>
 <dl class="metrics">{''.join(metrics)}</dl>
 {_attention(agents)}
@@ -362,8 +430,8 @@ def render_html(snap: dict, *, credit: dict | None = None, generated_at: str = "
 <section><h2>Failures</h2><div class="panel">
 {failures or '<p class="empty">No failures recorded.</p>'}</div></section>
 </aside></div>
-<footer><p>Static snapshot. Run <code>choir board --html board.html</code> again to refresh.
+<footer><p>{note}
 Missing usage or capacity data is marked “not reported by provider” in <code>choir status</code>.</p>
 <p><a href="{_e(c['site'])}">{_e(c['text'])}</a> · <a href="{_e(c['license_url'])}">{_e(c['license'])}</a></p>
-</footer></main></body></html>
+</footer></main>{script}</body></html>
 """
