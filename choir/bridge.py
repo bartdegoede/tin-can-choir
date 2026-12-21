@@ -256,18 +256,21 @@ class Bridge:
 
     # -- the loop
     def tick(self) -> list[str]:
-        """Start a turn for every idle, unheld agent with unread mail. Returns agents woken."""
+        """Start a turn for every idle, unheld agent with unread mail, oldest message
+        first, while its model server has room. Returns agents woken."""
         self.store.expire_stale()
         woken = []
         waiting = self.store.has_unread()          # one local query
-        for name in sorted(waiting):
+        for name in waiting:
             with self._lock:
                 busy = name in self._threads and self._threads[name].is_alive()
             if busy:
                 continue
             agent = self.crew.agents[name]
+            limit = self.crew.server_limit(name)
+            share = {"sharing": limit.agents, "parallel": limit.parallel} if limit else {}
             turn = self.store.claim_wake(name, provider=agent.provider,
-                                         lease_s=self.timeout_s + LEASE_MARGIN_S)
+                                         lease_s=self.timeout_s + LEASE_MARGIN_S, **share)
             if turn is None:
                 continue
             self.on_event(f"wake {name} ({agent.provider}) turn {turn.id} with "
@@ -300,11 +303,13 @@ class Bridge:
         """`choir run --once`: work through what is waiting, then return."""
         started = 0
         while True:
+            # Checked first: a turn that ends during tick() may have left work to start.
+            busy = self.busy()
             woken = self.tick()
             started += len(woken)
             if started >= max_turns:
                 break
-            if not self.busy():
+            if not busy and not self.busy():
                 if not woken:
                     break
                 continue

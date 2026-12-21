@@ -152,3 +152,79 @@ class Claims(unittest.TestCase):
             self.store.send("you", name, "work")
             self.now += timedelta(seconds=1)
         self.assertEqual(self.store.has_unread(), ["gamma", "alpha", "beta"])
+
+
+class FakeServer:
+    """Stands in for the provider and records which agents overlap."""
+
+    def __init__(self, turn=lambda req: None):
+        self.turn, self.lock = turn, threading.Lock()
+        self.active, self.most, self.calls = 0, 0, []
+
+    def run_turn(self, req):
+        with self.lock:
+            self.calls.append(req.agent)
+            self.active += 1
+            self.most = max(self.most, self.active)
+        try:
+            self.turn(req)
+        finally:
+            with self.lock:
+                self.active -= 1
+        return TurnResult(True, "ok", None, None)
+
+
+class Running(unittest.TestCase):
+    def bridge(self, server, *agents, parallel=1):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        crew = init_home(Path(tmp.name) / ".choir", list(agents))
+        crew.servers[HOST] = parallel
+        self.store = crew.store()
+        return Bridge(crew, self.store, provider_factory=lambda a: server, timeout_s=30)
+
+    def test_agents_on_one_host_take_turns_oldest_first(self):
+        server = FakeServer(lambda req: time.sleep(0.05))
+        bridge = self.bridge(server, local("alpha"), local("beta", port=11434), local("gamma"))
+        for name in ("gamma", "beta", "alpha"):
+            self.store.send("you", name, "work")
+        self.assertEqual(bridge.run_until_quiet(), 3)
+        self.assertEqual(server.most, 1)
+        self.assertEqual(server.calls, ["gamma", "beta", "alpha"])
+
+    def test_different_hosts_overlap(self):
+        barrier = threading.Barrier(2)      # breaks unless both turns run at once
+        server = FakeServer(lambda req: barrier.wait(5))
+        bridge = self.bridge(server, local("alpha"), local("beta", host="other.local"))
+        for name in ("alpha", "beta"):
+            self.store.send("you", name, "work")
+        bridge.run_until_quiet()
+        self.assertTrue(all(entry.ok for entry in bridge.log), bridge.log)
+
+    def test_parallel_two(self):
+        barrier = threading.Barrier(2)
+        server = FakeServer(lambda req: barrier.wait(5))
+        names = ("alpha", "beta", "gamma", "delta")
+        bridge = self.bridge(server, *map(local, names), parallel=2)
+        for name in names:
+            self.store.send("you", name, "work")
+        bridge.run_until_quiet()
+        self.assertTrue(all(entry.ok for entry in bridge.log), bridge.log)
+        self.assertEqual((len(bridge.log), server.most), (4, 2))
+
+    def test_once_does_not_stop_when_a_turn_ends_between_checks(self):
+        release = threading.Event()
+        bridge = self.bridge(FakeServer(lambda req: release.wait(5)), local("alpha"), local("beta"))
+        for name in ("alpha", "beta"):
+            self.store.send("you", name, "work")
+        tick = bridge.tick
+
+        def tick_then_finish():
+            woken = tick()
+            if not woken:           # beta was refused; now let alpha finish
+                release.set()
+                bridge.wait()
+            return woken
+        bridge.tick = tick_then_finish
+        self.assertEqual(bridge.run_until_quiet(), 2)
+        self.assertEqual(self.store.has_unread(), [])
