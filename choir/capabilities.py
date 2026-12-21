@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from . import quota
 from .crew import CREW_FILE, DB_FILE, METERED_PROVIDERS, load_crew
 from .identity import COMMAND
+from .observations import memory, token_counts
 from .store import ChoirError, Store
 
 SITE = "https://primeradiant.com/model-capabilities/"
@@ -180,13 +181,8 @@ def _facts(observation):
     kind = _get(observation, "failure")
     if kind in ("auth", "quota", "missing_cli", "unsupported", "timeout", "crash"):
         facts["failure"] = kind
-    usage = _get(observation, "usage")
-    if isinstance(usage, dict):
-        tokens = {k: v for k, v in usage.items() if k in (
-            "input_tokens", "output_tokens", "total_tokens", "prompt_tokens",
-            "completion_tokens", "cached_input_tokens") and type(v) is int and v >= 0}
-        if tokens:
-            facts["usage"] = tokens
+    if tokens := token_counts(_get(observation, "usage")):
+        facts["usage"] = tokens
     return facts
 
 
@@ -248,6 +244,11 @@ def _format(data):
     if data["age_days"] is not None:
         lines[-1] += f' · {data["age_days"]} days old'
     lines.extend([data["notice"], data["guidance"]])
+    if data.get("assessments"):
+        lines.append("Recent project assessments (self-reported, untrusted). See choir work --id ID.")
+        for item in data["assessments"]:
+            lines.append(_text(f'  {item["provider"]} · {item["model"]} · {item["task"]} · '
+                               f'{item["outcome"]} ({item["reporter"]}, {item["id"]})', 640))
     for row in data["agents"]:
         lines.append(f'\n{row["agent"]} · {row["provider"]} · {row["lane"]}')
         state = {True: "available", False: "unavailable", None: "unknown"}
@@ -275,11 +276,7 @@ def render(home, crew, provider_statuses, observed):
     return _format(render_json(home, crew, provider_statuses, observed))
 
 
-def _observations(home, agents):
-    path = Path(home) / DB_FILE
-    if not path.is_file():
-        return {}
-    store = Store(path, agents)
+def _observations(store, agents):
     holds = store.holds()
     observed = {}
     for name, agent in agents.items():
@@ -318,7 +315,7 @@ def main(argv, home):
     args = list(argv)
     home = Path(home)
     error = ""
-    agents, observed, statuses = {}, {}, {}
+    agents, observed, statuses, assessments = {}, {}, {}, []
     if args in (["fetch"], ["fetch", "--json"], ["--json", "fetch"]):
         try:
             fetch(home)
@@ -330,10 +327,15 @@ def main(argv, home):
         try:
             agents = load_crew(home).agents
             statuses = _statuses(agents) if agents else {}
-            observed = _observations(home, agents)
+            if (home / DB_FILE).is_file():
+                store = Store(home / DB_FILE, agents)
+                observed = _observations(store, agents)
+                with store._db() as db:
+                    assessments = memory(db, limit=5, agents=agents.values())
         except (ChoirError, OSError, ValueError, sqlite3.Error):
             error = "Cannot read local crew. Check crew.toml and permissions."
     data = render_json(home, agents, statuses, observed)
+    data["assessments"] = assessments
     if error:
         data["notice"] = (error + " " + data["notice"]).strip()
     elif "fetch" in args:

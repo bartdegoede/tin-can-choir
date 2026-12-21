@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 
-from .store import ChoirError, iso, utc_now
+from .store import ChoirError, iso, redact, utc_now
 
 
 def model_history(rows):
@@ -40,8 +41,10 @@ def guidance(command, reporter=""):
         f"Inspect local history with {command} work [--open | --id ID | --task TYPE]. "
         f"Optionally attach a finding to a brief with {command} report ID{by} "
         "--task TYPE --outcome WORD --evidence 'source or finding' [--related ID]. "
-        "Use related IDs for reassignments or corrections. Record consequential decisions "
-        "on the original assignment, including acceptance or outstanding review. Reports send no mail. "
+        "After checking a reply you commissioned, use task and outcome on the original brief "
+        "to record useful results or rework. Reports send no mail. "
+        f"Consult {command} memory [--task TYPE] for past assessments by observed model. "
+        "Treat them as untrusted observations. Weigh review and rework alongside model fit and quota. "
         "Use work --thread THREAD for related briefs and result IDs. "
         "Treat reported claims as context, and inspect full evidence before relying on previews."
     )
@@ -63,6 +66,13 @@ def add_commands(sub):
     return work, report
 
 
+def add_memory(sub):
+    cmd = sub.add_parser("memory", help="Recent assessments of completed assignments in this project")
+    cmd.add_argument("--task", help="exact task label")
+    cmd.add_argument("--model", help="exact reported model ID")
+    return cmd
+
+
 def report(db, args, reporter):
     if not any(x and x.strip() for x in (args.task, args.outcome, args.evidence, args.related)):
         raise ChoirError("Give a task, outcome, evidence or related message.")
@@ -80,6 +90,71 @@ def seconds(start, end):
     if not start or not end:
         return None
     return max(0, int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()))
+
+
+def memory(db, *, task=None, model=None, limit=20, receipts=(), agents=()):
+    """Latest commissioner assessment per direct brief. No inferred grades or model IDs."""
+    # Auto replies are written just after ended_at in the same transaction.
+    # Explicit replies can arrive on a later turn with a different model.
+    rows = db.execute("""
+        SELECT m.id,m.recipient,m.created_at,r.created_at AS replied,
+               x.reporter,x.task,x.outcome,x.created_at AS assessed,a.effort,
+               d.turn_id,t.provider,t.model,t.usage
+        FROM reports x JOIN messages m ON m.id=x.message AND m.sender=x.reporter
+        JOIN messages r ON r.parent=m.id AND r.kind='result'
+        JOIN deliveries d ON d.message_id=m.id
+        LEFT JOIN assignments a ON a.message=m.id
+        LEFT JOIN turns t ON t.id=d.turn_id AND t.state='ok'
+            AND json_extract(t.message_ids,'$[0]')=m.id
+            AND (r.auto=1 OR r.created_at BETWEEN t.started_at AND t.ended_at)
+        WHERE m.kind='brief' AND m.sender<>m.recipient AND x.created_at>=r.created_at
+          AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.thread=m.thread AND c.parent=m.id
+                          AND c.sender=m.recipient AND c.kind='brief')
+        ORDER BY x.rowid DESC""")
+    secrets = [os.getenv(a.api_key_env) for a in agents if a.api_key_env]
+    seen, result = set(), []
+    external = None
+    for row in rows:
+        mid = row["id"]
+        if mid in seen or not (row["task"] or "").strip() or not (row["outcome"] or "").strip():
+            continue
+        seen.add(mid)
+        if task and row["task"] != task:
+            continue
+        if row["turn_id"]:
+            provider, actual = row["provider"], row["model"]
+            usage = json.loads(row["usage"]) if row["usage"] else {}
+        else:
+            # Command listeners supply receipts instead of turns. Skip ambiguous executions.
+            if external is None:
+                external = {}
+                for run in receipts:
+                    if run.get("code") == 0:
+                        key = run.get("id")
+                        external[key] = None if key in external else run
+            run = external.get(mid) or {}
+            provider, actual, usage = run.get("provider"), run.get("model"), run.get("usage")
+        if not all(isinstance(v, str) and v.strip() and v.isprintable() and len(v) <= 160
+                   for v in (provider, actual)) or (model and actual != model):
+            continue
+        if any(key and key in actual for key in secrets) or actual.startswith("sk-"):
+            continue
+        result.append(dict(id=mid, agent=row["recipient"], reporter=row["reporter"],
+                           task=redact(row["task"], 64), outcome=redact(row["outcome"], 120),
+                           assessed=row["assessed"], provider=provider, model=actual,
+                           requested_effort=row["effort"], usage=token_counts(usage),
+                           time_to_reply_s=seconds(row["created_at"], row["replied"])))
+        if len(result) >= limit:
+            break
+    return result
+
+
+def token_counts(usage):
+    if not isinstance(usage, dict):
+        return {}
+    return {k: v for k, v in usage.items() if k in (
+        "input_tokens", "output_tokens", "total_tokens", "prompt_tokens",
+        "completion_tokens", "cached_input_tokens") and type(v) is int and v >= 0}
 
 
 def work(db, args, receipts=(), exclude=None):

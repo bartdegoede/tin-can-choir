@@ -1,6 +1,7 @@
 """The command line, end to end, in temporary folders with no credentials."""
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -42,6 +43,25 @@ class CliCase(unittest.TestCase):
 
     def choir(self, *argv, **env):
         return run(*argv, env={**self.env, **env})
+
+
+class Memory(CliCase):
+    def test_project_assessments_visible_offline_without_sending_mail(self):
+        from choir.crew import load_crew
+        store = load_crew(Path(self.home)).store()
+        brief = store.send("you", "helper", "private request", model="requested")
+        turn = store.claim_wake("helper", provider="example")
+        store.complete_turn(turn.id, "private answer", model="actual")
+        self.assertEqual(self.choir("report", brief.id, "--task", "tests",
+                                    "--outcome", "two corrections", "--evidence", "private")[0], 0)
+        code, out, _ = self.choir("memory", "--task", "tests", "--model", "actual")
+        self.assertEqual(code, 0)
+        items = json.loads(out)
+        self.assertEqual(items[0]["id"], brief.id)
+        self.assertNotIn("private", out)
+        self.assertEqual(json.loads(self.choir("capabilities", "--json")[1])["assessments"], items)
+        self.assertIn("two corrections", self.choir("capabilities")[1])
+        self.assertEqual(store.unread_count("you"), 1)
 
 
 class Demo(unittest.TestCase):
