@@ -211,6 +211,7 @@ choir providers              detect() for each provider
 choir capabilities [fetch|--json]
 choir demo                   offline end-to-end in a temp home; prints each step
 choir board [--html PATH]    activity + capacity view (static HTML from style)
+choir board --serve [PORT]   the same page on 127.0.0.1, rendered per request; --allow-host NAME for a proxy
 choir uninstall              prints exactly what to remove; removes .choir/ with --yes
 ```
 
