@@ -90,4 +90,5 @@ Delegation is more likely to help when one request replaces several lead turns o
 | `could not reach Local model server` | Check that the server is running and `base_url` is correct. After two failures, run `choir resume helper`. |
 | The reply starts with `[choir: incomplete` or `[choir: the server returned no answer text` | Load the model with a larger context, lower `effort` or send a smaller request. |
 | The answer ignores part of a long request | The server may have dropped it. Compare the token counts in `choir work --id ID` with the context size you loaded. |
+| An agent stays `waiting` | Local agents on the same host take turns. If `choir run` was stopped during a turn, its place is freed when the lease ends, after 32 minutes by default. To run more turns at once, [set `parallel`](../README.md#local-models). |
 | The turn times out | The limit is 30 minutes. Set another with `choir run --timeout SECONDS`, lower `effort` or use a smaller model. |

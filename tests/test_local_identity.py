@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from choir import capabilities
+from choir.board import render_html, snapshot
 from choir.bridge import Bridge
 from choir.crew import AgentConfig, init_home
 from choir.store import ChoirError
@@ -61,6 +62,36 @@ class LocalIdentity(unittest.TestCase):
         self.assertEqual(card["quantization"], "Q8_0")
         self.assertIn("Local performance can differ", self.cli("capabilities"))
         self.assertEqual(len([r for r in server.requests if r["method"] == "POST"]), 3)
+
+    def test_waiting_variant_keeps_its_identity_through_dispatch(self):
+        server = GatewayStub()
+        self.addCleanup(server.close)
+        crew = init_home(self.home, [
+            AgentConfig("lead", "claude"),
+            AgentConfig("first", "local", model="shared", base_url=server.url, quantization="Q4"),
+            AgentConfig("second", "local", model="shared", base_url=server.url, quantization="Q8")])
+        store = crew.store()
+        bridge = Bridge(crew, store)
+        store.send("you", "first", "work")
+        active = store.claim_wake("first", provider="local",
+                                  local_identity=crew.agents["first"].local_identity)
+        store.send("you", "second", "extract")
+        self.assertEqual(bridge.tick(), [])
+        self.assertEqual(server.requests, [])
+        plan = bridge._planning("lead")
+        self.assertIn("second (shared · quantization Q8, waiting", plan)
+        self.assertNotIn(server.url, plan)
+        snap = snapshot(crew, store)
+        second = next(a for a in snap["agents"] if a["name"] == "second")
+        self.assertEqual((second["state"], second["quantization"]), ("waiting", "Q8"))
+        page = render_html(snap, live=True)
+        self.assertIn('data-key="second"', page)
+        self.assertIn("Q8", page)
+        store.complete_turn(active.id, "answer", model="backend")
+        server.reply(200, completion("reply", "backend"))
+        self.assertEqual(bridge.run_until_quiet(), 1)
+        history = snapshot(crew, store)["model_history"]
+        self.assertCountEqual([(r["quantization"], r["ok"]) for r in history], [("Q4", 1), ("Q8", 1)])
 
     def test_earlier_turns_stay_unlabelled(self):
         agent = AgentConfig("helper", "local", model="served", quantization="Q4")

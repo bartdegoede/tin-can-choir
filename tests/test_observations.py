@@ -27,7 +27,7 @@ class Observations(unittest.TestCase):
 
     def test_evidence_is_advisory_and_does_not_ack_or_wake(self):
         self.record("--task", "testing", "--outcome", "needs review", "--evidence", "trace 3")
-        self.assertEqual(self.s.has_unread(), {"helper"})
+        self.assertEqual(self.s.has_unread(), ["helper"])
         row, = self.read("--open", "--task", "testing")["assignments"]
         self.assertGreaterEqual(row["age_s"], 0)
         self.assertEqual(row["reports"][0]["reporter"], "review")

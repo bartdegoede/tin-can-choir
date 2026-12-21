@@ -88,6 +88,19 @@ The board shows running agents, messages queued for agents, delegated requests a
 
 The file includes agent names, message IDs and provider diagnostics. Review it before sharing.
 
+### Live board
+
+Run `choir board --serve` and open the address it prints. The page updates every 5 seconds until you press Ctrl-C. Use `--serve PORT` to replace the default port, 8765. The board is read-only and accepts connections only from this computer.
+
+To open it on another device, put a proxy that controls access in front of it and allow the host name it uses. For example, [Tailscale Serve](https://tailscale.com/kb/1312/serve) shares it with devices on your tailnet.
+
+```sh
+choir board --serve --allow-host my-mac.example.ts.net
+tailscale serve --bg --http=80 8765   # In another terminal.
+```
+
+The board has no sign-in. Anyone the proxy lets in can read it.
+
 ## Providers
 
 Set the provider for each agent in `.choir/crew.toml`.
@@ -125,6 +138,13 @@ effort = "low"                                # Optional. Accepted values depend
 ```
 
 Start the server and load the model yourself. Load it with enough context for the request, the model's reasoning and the answer. A server can drop part of a long request without reporting it. Compare the token counts in `choir work --id ID` with the context size you loaded.
+
+Local agents with the same host in `base_url` take turns, whatever the port. One turn runs at a time, and other requests wait in the inbox. If the server can handle more, raise the limit in `.choir/crew.toml`. Keep the quotes around the host name.
+
+```toml
+[servers."model-server.local"]
+parallel = 2
+```
 
 Claude Code and Codex agents see which local models are available and decide when to use them. Check the answers. Tin Can Choir does not measure their quality. See [a worked example](docs/local-models.md). If the server is unreachable twice, the agent pauses until you run `choir resume helper`.
 
