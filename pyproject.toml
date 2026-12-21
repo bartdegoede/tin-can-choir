@@ -4,19 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tin-can-choir"
-version = "0.1.0"
+version = "0.2.0"
 description = "A command-line tool for sending tasks and replies between AI agents."
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+]
 keywords = ["ai-agents", "cli", "sqlite"]
 
 [project.urls]
 Homepage = "https://tincanchoir.com/"
 Repository = "https://github.com/reluctantfuturist/tin-can-choir"
 Issues = "https://github.com/reluctantfuturist/tin-can-choir/issues"
+Changelog = "https://github.com/reluctantfuturist/tin-can-choir/blob/main/CHANGELOG.md"
 
 [project.scripts]
 choir = "choir.cli:main"

@@ -4,32 +4,28 @@ Tin Can Choir is a command-line tool that lets AI agents send each other tasks a
 
 For example, a Claude Code agent can ask a Codex agent to review a change. When the review arrives, Tin Can Choir starts a new turn for Claude Code with the original request and the review. You can read the full exchange in one thread.
 
-![Tin Can Choir agent board with sample activity showing three of four agents running, two queued messages and one pending reply](docs/agent-board.png)
+![Tin Can Choir agent board with sample activity showing three of four agents running, two queued messages and one pending reply](https://raw.githubusercontent.com/reluctantfuturist/tin-can-choir/main/docs/agent-board.png)
 
-## Offline demo
+## Install and try the offline demo
 
-From the source directory, run the following commands with Python 3.11 or later.
-
-```sh
-python3 --version
-python3 -m choir demo
-```
-
-The demo uses two simulated agents and deletes its temporary files when it finishes. It requires no installation, network connection or AI account.
-
-## Run two agents
-
-This example uses Claude Code as `lead` and Codex as `reviewer`. Install both command-line tools and sign in to each one first. Their permissions, usage limits and charges apply. Review [what agents can access](docs/trust.md) before using a project with private files.
-
-From a Git checkout of Tin Can Choir on macOS or Linux, install `choir` in a virtual environment. Installation may download build dependencies.
+Use Python 3.11 or later on macOS or Linux. In a terminal, run
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install tin-can-choir
+choir demo
 ```
 
-Run the following commands in a Git repository with a `README.md` file. You can use the same checkout.
+The demo uses two simulated agents and deletes its temporary files when it finishes. It runs offline without an AI account.
+
+From a source checkout, you can run `python3 -m choir demo` without installing anything. To install from that checkout, use `python -m pip install .` in the virtual environment.
+
+## Run two agents
+
+This example uses Claude Code as `lead` and Codex as `reviewer`. Install both command-line tools and sign in to each one first. Their permissions, usage limits and charges apply. Review [what agents can access](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/trust.md) before using a project with private files.
+
+Run these commands in a Git repository with a `README.md` file.
 
 ```sh
 choir init --agent lead=claude --agent reviewer=codex
@@ -78,7 +74,7 @@ After checking a reply, the sender can record a task and outcome on the
 original brief. `choir memory` shows up to 20 recent assessments in this
 project. Filter by task or by the model that ran with `--model ID`.
 `choir capabilities` shows the latest five alongside model and quota data.
-See [which assignments appear](docs/capabilities.md#project-assessments).
+See [which assignments appear](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/capabilities.md#project-assessments).
 
 ## Agent board
 
@@ -146,7 +142,7 @@ Local agents with the same host in `base_url` take turns, whatever the port. One
 parallel = 2
 ```
 
-Claude Code and Codex agents see which local models are available and decide when to use them. Check the answers. Tin Can Choir does not measure their quality. See [a worked example](docs/local-models.md). If the server is unreachable twice, the agent pauses until you run `choir resume helper`.
+Claude Code and Codex agents see which local models are available and decide when to use them. Check the answers. Tin Can Choir does not measure their quality. See [a worked example](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/local-models.md). If the server is unreachable twice, the agent pauses until you run `choir resume helper`.
 
 ## If a task stops
 
@@ -160,13 +156,13 @@ Run `choir status` and check the thread for partial results before retrying.
 
 Claude Code and Codex agents see the latest reported five-hour and weekly limits, time elapsed, reset times and queued work. Agents using the same subscription share its allowance. The agent assigning work decides how to balance model fit, available capacity and the cost of rework.
 
-Run `choir status` for saved readings or `choir status --refresh-quota` to request a fresh reading from a configured Codex account. Claude Code readings come from ordinary turns. Missing or stale data means current capacity is unknown. See [how readings are collected](docs/capabilities.md#subscription-windows).
+Run `choir status` for saved readings or `choir status --refresh-quota` to request a fresh reading from a configured Codex account. Claude Code readings come from ordinary turns. Missing or stale data means current capacity is unknown. See [how readings are collected](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/capabilities.md#subscription-windows).
 
 ## Model capabilities
 
 `choir capabilities fetch` downloads [Model Capabilities by Prime Radiant](https://primeradiant.com/model-capabilities/). `choir capabilities` displays cached data alongside local usage and failures. The data does not change agent settings.
 
-Prime Radiant licenses its generated data and original synthesis under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [upstream repository](https://github.com/prime-radiant-inc/model-capabilities), [data processing details](docs/capabilities.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Prime Radiant licenses its generated data and original synthesis under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [upstream repository](https://github.com/prime-radiant-inc/model-capabilities), [data processing details](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/capabilities.md) and [third-party notices](https://github.com/reluctantfuturist/tin-can-choir/blob/main/THIRD_PARTY_NOTICES.md).
 
 ## Removal
 
@@ -174,4 +170,4 @@ Prime Radiant licenses its generated data and original synthesis under [CC BY 4.
 
 ## Reference
 
-[Website](https://tincanchoir.com/) · [Architecture](docs/architecture.md) · [Provider access](docs/trust.md) · [Changelog](CHANGELOG.md) · [Apache 2.0 license](LICENSE)
+[Website](https://tincanchoir.com/) · [Architecture](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/architecture.md) · [Provider access](https://github.com/reluctantfuturist/tin-can-choir/blob/main/docs/trust.md) · [Changelog](https://github.com/reluctantfuturist/tin-can-choir/blob/main/CHANGELOG.md) · [Apache 2.0 license](https://github.com/reluctantfuturist/tin-can-choir/blob/main/LICENSE)
