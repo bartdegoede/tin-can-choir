@@ -112,6 +112,24 @@ class Claims(unittest.TestCase):
         self.store.complete_turn(turn.id, "done")
         self.assertIsNotNone(self.claim("beta"))
 
+    def test_released_slot_still_belongs_to_oldest_waiter(self):
+        other = self.open()
+        for name in self.agents:
+            self.store.send("you", name, "work")
+        turn = self.claim("alpha")
+        self.assertIsNone(self.claim("beta", store=other))
+        self.store.complete_turn(turn.id, "done")
+        self.assertIsNone(self.claim("gamma", store=other))
+        self.assertEqual(self.store.has_unread(), ["beta", "gamma"])
+        self.assertIsNotNone(self.claim("beta"))
+
+    def test_busy_mailbox_does_not_block_second_slot(self):
+        self.store.send("you", "alpha", "work")
+        self.claim("alpha", parallel=2)
+        self.store.send("you", "alpha", "next")
+        self.store.send("you", "beta", "work")
+        self.assertIsNotNone(self.claim("beta", parallel=2))
+
     def test_higher_limit(self):
         for name in self.agents:
             self.store.send("you", name, "work")
@@ -128,6 +146,10 @@ class Claims(unittest.TestCase):
         self.assertEqual(self.store.live_turns(), {"beta"})
         self.now += timedelta(hours=1)
         self.assertEqual(self.store.live_turns(), set())
+        self.assertIsNone(self.claim("gamma"), "the expired brief keeps its original position")
+        retry = self.claim("beta")
+        self.assertIsNotNone(retry)
+        self.store.complete_turn(retry.id, "done")
         self.assertIsNotNone(self.claim("gamma"))
 
     def test_racing_connections_cannot_exceed_the_limit(self):
@@ -145,7 +167,7 @@ class Claims(unittest.TestCase):
         for t in threads:
             t.join(15)
         self.assertEqual(len(claimed), 3)
-        self.assertEqual(sum(t is not None for t in claimed), 1)
+        self.assertEqual([t.agent for t in claimed if t], ["alpha"])
 
     def test_unread_agents_are_listed_oldest_message_first(self):
         for name in ("gamma", "alpha", "beta", "gamma"):

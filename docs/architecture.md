@@ -100,6 +100,8 @@ a time unless `[servers."HOST"]` sets `parallel`.
   and `::1` are one host.
 - `claim_wake` counts the running turns in the transaction that starts a turn,
   so separate `choir run` processes cannot exceed the limit.
+- Each claim also checks which idle, unpaused agent on that host has the
+  oldest unread message. A newly freed slot goes to that agent.
 - While the server is full, mail stays unread and no timeout is running. The
   board shows the agent as `waiting`.
 - The lead's planning line names the agents that share a server, not the host.

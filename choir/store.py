@@ -554,6 +554,18 @@ class Store:
                                      f"AND agent IN ({marks})", tuple(sharing)).fetchone()[0]
                 if running >= parallel:
                     return None
+                # A slot may have opened after an older waiter was skipped. Check
+                # the queue again under the same write lock as the capacity check.
+                if len(sharing) > 1:
+                    first = db.execute(f"""
+                        SELECT d.recipient FROM deliveries d JOIN messages m ON m.id=d.message_id
+                        WHERE d.state='unread' AND d.recipient IN ({marks})
+                          AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.agent=d.recipient)
+                          AND NOT EXISTS (SELECT 1 FROM turns t
+                                          WHERE t.agent=d.recipient AND t.state='running')
+                        ORDER BY m.created_at,m.rowid LIMIT 1""", sharing).fetchone()
+                    if not first or first[0] != agent:
+                        return None
             rows = db.execute(
                 "SELECT d.message_id,m.kind FROM deliveries d JOIN messages m ON m.id=d.message_id "
                 "WHERE d.recipient=? AND d.state='unread' ORDER BY m.created_at, m.rowid",
