@@ -48,8 +48,10 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
     pools = quota.read(crew.home)
     holds = store.holds()
     counts = store.counts()
+    live = store.live_turns()
     agents = []
     for name, a in crew.agents.items():
+        limit = crew.server_limit(name)
         running = store.running_turn(name)
         requested = store.selection(running.message_ids[0]) if running else {}
         recent = store.turns(name, limit=20)
@@ -72,7 +74,9 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
             "requested": requested,
             "lane": lane,
             "state": ("held" if name in holds else "lease expired" if lapsed
-                      else "running" if running else "idle"),
+                      else "running" if running
+                      else "waiting" if c.get("unread") and limit and limit.full(live)
+                      else "idle"),
             "lease_lapsed": lapsed,
             "running_turn": running.id if running else None,
             "lease_until": running.lease_until if running else None,

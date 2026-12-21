@@ -228,3 +228,66 @@ class Running(unittest.TestCase):
         bridge.tick = tick_then_finish
         self.assertEqual(bridge.run_until_quiet(), 2)
         self.assertEqual(self.store.has_unread(), [])
+
+
+class Visible(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.crew = init_home(Path(self.tmp.name) / ".choir", [
+            AgentConfig("lead", "claude"), local("helper"), local("summarizer")])
+        self.now = datetime(2026, 1, 5, tzinfo=timezone.utc)
+        self.store = self.crew.store(clock=lambda: self.now)
+        for name in ("helper", "summarizer"):
+            self.store.send("you", name, "work")
+        self.store.claim_wake("helper")
+
+    def states(self):
+        return {a["name"]: a["state"] for a in snapshot(self.crew, self.store)["agents"]}
+
+    def run_cli(self, *argv):
+        out = io.StringIO()
+        env = {"CHOIR_HOME": str(self.crew.home), "CHOIR_AGENT": "", "CHOIR_TURN": ""}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(list(argv)), 0)
+        return out.getvalue()
+
+    def test_waiting_state(self):
+        self.assertEqual(self.states(),
+                         {"lead": "idle", "helper": "running", "summarizer": "waiting"})
+        snap = snapshot(self.crew, self.store)
+        row = next(l for l in render_text(snap).splitlines() if "summarizer" in l)
+        self.assertIn(" waiting ", row)
+        self.assertIn(">Waiting</span>", render_html(snap))
+        self.crew.servers[HOST] = 2
+        self.assertEqual(self.states()["summarizer"], "idle", "there is room")
+
+    def test_expired_turn_does_not_keep_others_waiting(self):
+        self.now += timedelta(hours=1)
+        self.assertEqual(self.states()["summarizer"], "idle")
+
+    def test_lead_is_told_without_the_host_name(self):
+        plan = Bridge(self.crew, self.store, provider_factory=lambda a: None)._planning("lead")
+        self.assertIn("helper (vendor/m, busy, 0 queued)", plan)
+        self.assertIn("summarizer (vendor/m, waiting, 1 queued)", plan)
+        self.assertIn("helper and summarizer share a server that runs 1 turn at a time.", plan)
+        self.assertNotIn(HOST, plan)
+        del self.crew.agents["helper"]
+        plan = Bridge(self.crew, self.store, provider_factory=lambda a: None)._planning("lead")
+        self.assertNotIn("share a server", plan)
+
+    def test_status_and_providers_commands(self):
+        self.store = self.crew.store()      # the command uses the real clock
+        for turn in self.store.expire_stale():
+            self.assertEqual(turn.agent, "helper")
+        self.store.claim_wake("helper")
+        agents = {a["name"]: a for a in json.loads(self.run_cli("status", "--json"))["agents"]}
+        self.assertEqual(agents["summarizer"]["state"], "waiting")
+        note = f"Runs 1 turn at a time on {HOST}, shared with summarizer."
+        self.assertIn(note, self.run_cli("providers"))
+        agents = {a["name"]: a for a in json.loads(self.run_cli("providers", "--json"))["agents"]}
+        self.assertIn(note, agents["helper"]["notes"])
+        crew_file = self.crew.home / "crew.toml"
+        crew_file.write_text(toml("http://model-server.local/v1",
+                                  tail=f'[servers."{HOST}"]\nparallel = 2\n'), encoding="utf-8")
+        self.assertIn(f"Runs 2 turns at a time on {HOST}.", self.run_cli("providers"))

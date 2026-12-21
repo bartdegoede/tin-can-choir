@@ -63,6 +63,13 @@ class ServerLimit:
     agents: tuple[str, ...]
     parallel: int
 
+    def full(self, live: set[str]) -> bool:
+        """``live`` is Store.live_turns(). An agent has at most one turn."""
+        return len(live & set(self.agents)) >= self.parallel
+
+    def pace(self) -> str:
+        return f"{self.parallel} turn{'s' if self.parallel > 1 else ''} at a time"
+
 
 def _host(name: str | None) -> str | None:
     """One spelling per host. Compared as text; names are never resolved."""
