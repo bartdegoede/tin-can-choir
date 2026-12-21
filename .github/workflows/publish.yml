@@ -29,10 +29,11 @@ jobs:
           python -m twine check --strict dist/*
       - name: Check the installed CLI and release version outside the checkout
         run: |
-          python -m venv "$RUNNER_TEMP/smoke"
-          source "$RUNNER_TEMP/smoke/bin/activate"
+          tmp=$(mktemp -d)
+          python -m venv "$tmp/smoke"
+          source "$tmp/smoke/bin/activate"
           python -m pip install --no-index dist/*.whl
-          cd "$RUNNER_TEMP"
+          cd "$tmp"
           version=$(python -c 'from importlib.metadata import version; print(version("tin-can-choir"))')
           test "$(choir --version)" = "choir $version"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
