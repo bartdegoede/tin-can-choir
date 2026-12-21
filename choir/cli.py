@@ -345,7 +345,8 @@ def _board_page(args, *, live: bool = False) -> str:
 
 def _serve_board(args) -> int:
     from .board_server import BoardServer
-    _crew(args)     # report a missing or broken crew before listening
+    # Reload this project's config on each request, even if a parent also has a crew.
+    args.home = _crew(args).home.resolve()
     try:
         server = BoardServer(lambda: _board_page(args, live=True), port=args.serve,
                              allow_hosts=args.allow_host,

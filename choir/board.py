@@ -347,15 +347,21 @@ LIVE_SCRIPT = """
     }
   }
 
+  // A visibility change can overlap a pending fetch, including its body read.
+  let generation = 0;
   async function refresh() {
+    const request = ++generation;
     clearTimeout(timer);
     if (document.hidden) return;
     try {
       const reply = await fetch(location.href, {cache: "no-store", signal: AbortSignal.timeout(10000)});
       if (!reply.ok) throw new Error(reply.status);
-      const next = new DOMParser().parseFromString(await reply.text(), "text/html");
+      const html = await reply.text();
+      if (request !== generation) return;
+      const next = new DOMParser().parseFromString(html, "text/html");
       show(document.adoptNode(next.querySelector("main")));
     } catch {
+      if (request !== generation) return;
       stamp(main()).textContent = "Not updating · Last read " + updated;
     }
     clearTimeout(timer);

@@ -5,6 +5,7 @@ import http.client
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 
-from choir.board import render_html, snapshot
+from choir.board import LIVE_SCRIPT, render_html, snapshot
 from choir.cli import main
 from choir.crew import AgentConfig, init_home
 
@@ -39,6 +40,40 @@ class LivePageTests(unittest.TestCase):
         self.assertNotIn("<script", static)
         self.assertIn("Snapshot · now", static)
         self.assertIn("Static snapshot", static)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is optional for the browser script test")
+    def test_late_refresh_cannot_overwrite_newer_page_or_timer(self):
+        # Simulate returning to the tab while its last request is still in flight.
+        harness = """
+        const assert = require("assert");
+        let refresh, polls = 0;
+        const pending = [], updates = [];
+        const setTimeout = () => ++polls, clearTimeout = () => {};
+        const location = {href: "/"}, AbortSignal = {timeout() {}};
+        const fetch = () => new Promise(resolve => pending.push(resolve));
+        function page(time) {
+          const stamp = {textContent: time, remove() {}, replaceWith(s) { updates.push(s.textContent); }};
+          return {querySelector: () => stamp, cloneNode: () => page(time), innerHTML: "unchanged"};
+        }
+        const current = page("start");
+        const document = {querySelector: () => current, adoptNode: n => n,
+                          addEventListener: (_, fn) => refresh = fn};
+        class DOMParser { parseFromString(s) { return {querySelector: () => page(s)}; } }
+        """
+        check = """
+        (async () => {
+          const old = refresh(), staleError = refresh(), fresh = refresh();
+          pending[2]({ok:true, text:async () => "new"});
+          await fresh;
+          pending[0]({ok:true, text:async () => "old"});
+          pending[1]({ok:false});
+          await Promise.all([old, staleError]);
+          assert.deepStrictEqual(updates, ["new"]);
+          assert.strictEqual(current.querySelector().textContent, "start");
+          assert.strictEqual(polls, 2);
+        })().catch(err => {console.error(err); process.exitCode = 1;});
+        """
+        subprocess.run(["node", "-e", harness + LIVE_SCRIPT + check], check=True, timeout=10)
 
     def test_expandable_rows_have_stable_keys(self):
         self.store.send("you", "lead", "go")
@@ -151,10 +186,12 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
         return err.getvalue()
 
-    def test_command_serves_changes_without_a_restart(self):
+    def serve_command(self, cwd, *options):
         env = {**os.environ, "PYTHONPATH": str(ROOT)}
-        proc = subprocess.Popen([sys.executable, "-m", "choir", "--home", str(self.home),
-                                 "board", "--serve", "0"], stdout=subprocess.PIPE, text=True, env=env)
+        env.pop("CHOIR_HOME", None)
+        proc = subprocess.Popen([sys.executable, "-m", "choir", *options, "board", "--serve", "0"],
+                                cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, env=env)
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
@@ -164,13 +201,30 @@ class CommandTests(unittest.TestCase):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             self.addCleanup(conn.close)
             conn.request("GET", "/")
-            return conn.getresponse().read().decode()
+            response = conn.getresponse()
+            return response.status, response.read().decode()
+        return page
 
-        self.assertIn("Queued messages</dt><dd>0", page())
+    def test_disappearing_nested_config_never_switches_projects(self):
+        nested = self.home.parent / "nested"
+        child = init_home(nested / ".choir", [AgentConfig("child", "offline")])
+        page = self.serve_command(nested)
+        self.assertIn('data-key="child"', page()[1])
+        config = child.home / "crew.toml"
+        saved = config.rename(config.with_suffix(".saved"))
+        status, body = page()
+        self.assertNotIn('data-key="lead"', body)
+        self.assertEqual(status, 500)
+        saved.rename(config)
+        self.assertIn('data-key="child"', page()[1])
+
+    def test_command_serves_changes_without_a_restart(self):
+        page = self.serve_command(ROOT, "--home", str(self.home))
+        self.assertIn("Queued messages</dt><dd>0", page()[1])
         store = self.crew.store()
         store.send("you", "lead", "private task")
         before = store.counts()
-        after = page()
+        _, after = page()
         self.assertIn("Queued messages</dt><dd>1", after)
         self.assertNotIn("private task", after)
         self.assertEqual(store.counts(), before)
