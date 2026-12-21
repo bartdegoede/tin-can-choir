@@ -85,3 +85,70 @@ class Settings(unittest.TestCase):
                     self.crew(table)
                 self.assertIn("servers", str(caught.exception))
                 self.assertIn(expected, str(caught.exception))
+
+
+class Claims(unittest.TestCase):
+    agents = ("alpha", "beta", "gamma")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = datetime(2026, 1, 5, tzinfo=timezone.utc)
+        self.store = self.open()
+
+    def open(self):
+        return Store(Path(self.tmp.name) / "choir.db", self.agents, clock=lambda: self.now)
+
+    def claim(self, name, parallel=1, store=None):
+        return (store or self.store).claim_wake(name, sharing=self.agents, parallel=parallel)
+
+    def test_full_server_leaves_mail_unread(self):
+        for name in ("alpha", "beta"):
+            self.store.send("you", name, "work")
+        turn = self.claim("alpha")
+        self.assertIsNone(self.claim("beta"))
+        self.assertEqual(self.store.counts()["beta"]["unread"], 1)
+        self.assertEqual(self.store.turns("beta"), [])
+        self.store.complete_turn(turn.id, "done")
+        self.assertIsNotNone(self.claim("beta"))
+
+    def test_higher_limit(self):
+        for name in self.agents:
+            self.store.send("you", name, "work")
+        self.assertIsNotNone(self.claim("alpha", parallel=2))
+        self.assertIsNotNone(self.claim("beta", parallel=2))
+        self.assertIsNone(self.claim("gamma", parallel=2))
+
+    def test_failed_and_expired_turns_free_their_place(self):
+        for name in self.agents:
+            self.store.send("you", name, "work")
+        self.store.fail_turn(self.claim("alpha").id, "auth", "signed out")   # alpha is now held
+        self.assertIsNone(self.claim("alpha"))
+        self.assertIsNotNone(self.claim("beta"), "a held agent does not block the others")
+        self.assertEqual(self.store.live_turns(), {"beta"})
+        self.now += timedelta(hours=1)
+        self.assertEqual(self.store.live_turns(), set())
+        self.assertIsNotNone(self.claim("gamma"))
+
+    def test_racing_connections_cannot_exceed_the_limit(self):
+        for name in self.agents:
+            self.store.send("you", name, "work")
+        barrier, claimed = threading.Barrier(len(self.agents)), []
+
+        def race(name):
+            store = self.open()
+            barrier.wait(5)
+            claimed.append(self.claim(name, store=store))
+        threads = [threading.Thread(target=race, args=(n,)) for n in self.agents]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(15)
+        self.assertEqual(len(claimed), 3)
+        self.assertEqual(sum(t is not None for t in claimed), 1)
+
+    def test_unread_agents_are_listed_oldest_message_first(self):
+        for name in ("gamma", "alpha", "beta", "gamma"):
+            self.store.send("you", name, "work")
+            self.now += timedelta(seconds=1)
+        self.assertEqual(self.store.has_unread(), ["gamma", "alpha", "beta"])
