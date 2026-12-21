@@ -14,7 +14,7 @@ Tin Can Choir uses Python 3.11 or later and the standard library. Each project h
 
 ```toml
 [agents.lead]
-provider = "offline"     # offline | claude | codex | muse | openrouter | vercel | gateway
+provider = "offline"     # offline | claude | codex | muse | openrouter | vercel | gateway | local
 # model and effort are optional. Absent = the provider CLI default.
 # The bus never picks or substitutes these.
 workdir = "."
@@ -163,6 +163,30 @@ Rules:
   reply (rule on auto replies). It has no tools, no workdir access.
   Its prompt contains its messages and no commands, because it cannot run them.
 - Tests use a local `http.server` stub on 127.0.0.1 only. No real calls.
+
+### The user's own model server
+
+`local` uses the same transport with these differences.
+
+- `base_url` is required. `api_key_env` is optional. Without it, no
+  Authorization header is sent. A turn needs a model from crew.toml or from the
+  brief (`choir send --model`). Without one in crew.toml, `providers`,
+  `capabilities`, the board and the lead's planning line say so.
+- Plain `http` is accepted for loopback, private, link-local and shared
+  (`100.64.0.0/10`) addresses and for names ending in `.local`. The check uses
+  the configured text and does not resolve names. Proxy settings are ignored.
+- `metered` and `remote` are `null` (unknown). The label is "self-hosted (configured)". It
+  describes the configuration, not who runs the server or what it costs. A
+  `base_url` outside this computer and private networks gets a note to check
+  whether that server bills per use.
+- `choir providers` checks each configured endpoint agent with its own settings
+  and lists the result and its notes under "Your crew". For configured endpoints
+  the provider summary is available if at least one agent is ready. These checks
+  do not contact the server. The JSON output adds
+  `available` and `notes` to those agents. Key values are never shown.
+- If the server reports an empty answer or `finish_reason` of `length`, the reply
+  starts with a bracketed note that says so. The turn is still `ok`, and the
+  sender decides what to do with it.
 
 ## Capabilities (capabilities.py)
 

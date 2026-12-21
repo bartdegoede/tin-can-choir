@@ -13,11 +13,13 @@ from .store import RESERVED, ChoirError, Store
 CREW_FILE = "crew.toml"
 DB_FILE = "choir.db"
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
-# Local subscription lanes, the offline demo, and deliberate remote gateways.
-KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel", "gateway")
+# Local subscription lanes, the offline demo, deliberate remote gateways, and
+# the user's own model server.
+KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel", "gateway",
+                   "local")
 METERED_PROVIDERS = ("openrouter", "vercel", "gateway")
 # Reached over HTTP: text in, text out. These agents have no tools.
-ENDPOINT_PROVIDERS = METERED_PROVIDERS
+ENDPOINT_PROVIDERS = METERED_PROVIDERS + ("local",)
 BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url")
 
 
@@ -28,13 +30,13 @@ class AgentConfig:
     model: str | None = None          # None = the provider CLI default
     effort: str | None = None         # None = the provider CLI default
     workdir: str = "."
-    api_key_env: str | None = None    # gateways: NAME of the env var, never the key
-    base_url: str | None = None       # gateways: explicit endpoint
+    api_key_env: str | None = None    # endpoints: NAME of the env var, never the key
+    base_url: str | None = None       # endpoints: explicit URL
     extra: dict = field(default_factory=dict)
 
     @property
-    def metered(self) -> bool:
-        return self.provider in METERED_PROVIDERS
+    def metered(self) -> bool | None:
+        return None if self.provider == "local" else self.provider in METERED_PROVIDERS
 
     @property
     def endpoint(self) -> bool:
@@ -145,6 +147,13 @@ TEMPLATE_FOOTER = """
 # model = "vendor/model-name"        # required; passed through as written
 # api_key_env = "OPENROUTER_API_KEY" # the variable's NAME (vercel: AI_GATEWAY_API_KEY)
 # base_url = "https://..."           # required for "gateway"; optional otherwise
+#
+# A model server you run (LM Studio, Ollama or similar). Text only.
+#
+# [agents.own-model]
+# provider = "local"
+# model = "vendor/model-name"        # as the server names it
+# base_url = "http://localhost:1234/v1"
 """
 
 

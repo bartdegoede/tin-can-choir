@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import quota
-from .crew import CREW_FILE, DB_FILE, METERED_PROVIDERS, load_crew
+from .crew import CREW_FILE, DB_FILE, ENDPOINT_PROVIDERS, METERED_PROVIDERS, load_crew
 from .identity import COMMAND
 from .observations import memory, token_counts
 from .store import ChoirError, Store
@@ -197,14 +197,17 @@ def render_json(home, crew, provider_statuses, observed):
         remote = provider in METERED_PROVIDERS or features.get("metered")
         lane = ("remote, metered (billed by the gateway)" if remote else
                 "offline demo" if provider == "offline" else
+                "self-hosted (configured)" if provider == "local" else
                 "local subscription" if provider in VENDORS else "unknown provider")
         recent = observed.get(name, {})
         configured = _get(agent, "model")
-        candidate = configured or _get(recent, "model")
+        # An endpoint runs only the model its crew.toml or the brief names.
+        needs_model = provider in ENDPOINT_PROVIDERS and not configured
+        candidate = configured or (None if needs_model else _get(recent, "model"))
         model = candidate if _id(candidate) else None
         key = _match(sheet, provider, model)
         available = _get(status, "available")
-        if features.get("noninteractive") is False:
+        if features.get("noninteractive") is False or needs_model:
             available = False
         if remote:
             secret = os.environ.get(_get(agent, "api_key_env") or "")
@@ -220,10 +223,13 @@ def render_json(home, crew, provider_statuses, observed):
             "agent": _text(name), "provider": _text(provider), "lane": lane,
             "provider_available": available, "cli_detected": bool(_get(status, "binary"))
             if provider in VENDORS and status is not None else None,
-            "features": {k: v for k, v in features.items() if _id(k) and type(v) is bool},
+            "features": {k: v for k, v in features.items() if _id(k) and
+                         (type(v) is bool or v is None and k in ("metered", "remote"))},
             "capacity": capacity, "quota": pools.get(provider, {}), "observed": _facts(recent),
             "model": model,
-            "model_source": "configured" if configured else "last observed" if model else "provider default",
+            "model_source": "configured" if configured else
+                            "none configured; pass --model with each brief" if needs_model else
+                            "last observed" if model else "provider default",
             "sheet_id": key, "evidence": sheet["models"].get(key),
         })
     notice = (f"{sheet['error']}. Run `{COMMAND} capabilities fetch` to download evidence."
@@ -255,7 +261,7 @@ def _format(data):
         if row["cli_detected"] is not None:
             lines.append("  CLI " + ("detected" if row["cli_detected"] else "missing"))
         if row["features"]:
-            for flag, label in ((True, "Detected"), (False, "Unavailable")):
+            for flag, label in ((True, "Detected"), (False, "Unavailable"), (None, "Unknown")):
                 names = [k.replace("_", " ") for k, v in row["features"].items() if v is flag]
                 if names:
                     lines.append(f'  {label} · {", ".join(names)}')
@@ -299,8 +305,8 @@ def _statuses(agents):
 
     statuses = {}
     for agent in agents.values():
-        # Two agents on the same gateway can have different credentials.
-        key = (agent.provider, agent.name) if agent.metered else agent.provider
+        # Two agents on the same provider can have different endpoints and credentials.
+        key = (agent.provider, agent.name) if agent.endpoint else agent.provider
         if key in statuses:
             continue
         try:

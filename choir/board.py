@@ -20,10 +20,13 @@ NOT_REPORTED = "not reported by provider"
 LANE_METERED = "remote, metered (billed by the gateway)"
 LANE_LOCAL = "local subscription"
 LANE_OFFLINE = "offline demo"
+LANE_OWN = "self-hosted (configured)"
 
 
-def lane_label(provider: str, features: dict | None) -> tuple[str, bool]:
-    """(label, metered) from a provider's detect() features; both default False."""
+def lane_label(provider: str, features: dict | None) -> tuple[str, bool | None]:
+    """Return the access label and billing status, or None for unverified billing."""
+    if provider == "local":
+        return LANE_OWN, None
     f = features or {}
     if f.get("metered") or f.get("remote"):
         return LANE_METERED, True
@@ -64,7 +67,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
             "api_key_env": a.api_key_env if metered else None,   # the NAME only
             "model": requested.get("model", a.model),
             "model_source": "assignment" if "model" in requested else
-                            "crew.toml" if a.model else "CLI default",
+                            "crew.toml" if a.model else "none set" if a.endpoint else "CLI default",
             "effort": requested.get("effort", a.effort),
             "requested": requested,
             "lane": lane,
@@ -118,7 +121,7 @@ def observed(snap: dict) -> dict:
 def render_text(snap: dict) -> str:
     out = [f"{snap['product']} — agents in {snap['home']}/"]
     for a in snap["agents"]:
-        model = a["model"] or "CLI default"
+        model = a["model"] or ("none set" if a["model_source"] == "none set" else "CLI default")
         line = f"  {a['name']:<14} {a['provider']:<10} {a['state']:<8} unread {a['unread']}"
         if a["in_turn"]:
             line += f", in turn {a['in_turn']}"
@@ -200,7 +203,7 @@ def _time(value, *, short=False) -> str:
 
 _PROVIDERS = {"offline": "Offline demo", "claude": "Claude Code", "codex": "Codex",
               "muse": "Muse Code", "openrouter": "OpenRouter", "vercel": "Vercel AI Gateway",
-              "gateway": "API gateway"}
+              "gateway": "API gateway", "local": "Local model"}
 
 
 def _badge(state: str) -> str:
@@ -229,6 +232,7 @@ def _agent(a: dict) -> str:
     offline = a["provider"] == "offline"
     provider = _PROVIDERS.get(a["provider"], a["provider"])
     default = "—" if offline else "Default"
+    model = a["model"] or ("None set" if a["model_source"] == "none set" else default)
     billing = ' <span class="meter">· remote, metered</span>' if a["metered"] else ""
     info = [f'<p>Messages in progress · {a["in_turn"]:,} &nbsp; Processed · {a["done"]:,}</p>']
     if a["running_turn"]:
@@ -248,7 +252,7 @@ def _agent(a: dict) -> str:
 <summary class="columns">
 <span class="name"><b>{_e(a['name'])}</b><small>{_e(provider)}{billing}</small></span>
 {_badge(a['state'])}
-<span class="model" data-label="Model"><span class="sr">Configured model </span>{_e(a['model'] or default)}</span>
+<span class="model" data-label="Model"><span class="sr">Configured model </span>{_e(model)}</span>
 <span class="effort" data-label="Effort"><span class="sr">Configured effort </span>{_e(a['effort'] or default)}</span>
 <span class="queue" data-label="Queued"><span class="sr">{a['unread']:,} unread</span><span aria-hidden="true">{a['unread']:,}</span></span>
 </summary><div class="extra">{''.join(info)}</div></details>"""

@@ -1,11 +1,14 @@
-"""Remote, metered gateways that speak OpenAI-compatible chat completions.
+"""Endpoints that speak OpenAI-compatible chat completions.
 
 ``openrouter``  base URL https://openrouter.ai/api/v1, key from OPENROUTER_API_KEY
 ``vercel``      base URL https://ai-gateway.vercel.sh/v1, key from AI_GATEWAY_API_KEY
 ``gateway``     any compatible endpoint; ``base_url`` and ``api_key_env`` required
+``local``       the user's own model server; ``base_url`` required, key optional
 
-These are not subscription lanes: every turn is billed by the gateway to the
-user's own account. They run only for an agent whose crew.toml names one
+The first three are remote and metered, not subscription lanes: every turn is
+billed by the gateway to the user's own account. ``local`` is whatever server
+the user configured; nothing here checks where it runs or whether it bills.
+All run only for an agent whose crew.toml names one
 deliberately, with an explicit ``model``. They are never a fallback for a
 local CLI, and nothing here picks a model.
 
@@ -22,7 +25,8 @@ wins. Usage is stored exactly as the gateway reports it.
 Secrets: crew.toml holds only the *name* of an environment variable. The key
 is read at call time, sent only in the Authorization header to base_url
 (redirects are refused, never followed), and scrubbed from every error
-detail. Plain http is refused except to localhost.
+detail. Plain http is refused except to localhost. ``local`` also accepts it
+for private network addresses and ``.local`` names, and ignores proxy settings.
 
 Request and response shapes follow the providers' published quickstarts;
 during development they were exercised only against local stub servers.
@@ -30,6 +34,7 @@ during development they were exercised only against local stub servers.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -51,8 +56,26 @@ FLAVORS = {
     "vercel": dict(label="Vercel AI Gateway", base_url="https://ai-gateway.vercel.sh/v1",
                    api_key_env="AI_GATEWAY_API_KEY"),
     "gateway": dict(label="OpenAI-compatible gateway", base_url=None, api_key_env=None),
+    "local": dict(label="Local model server", base_url=None, api_key_env=None),
 }
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# Loopback, private, link-local and shared address space.
+_LOCAL_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10"))
+
+
+def _on_local_network(host: str | None) -> bool:
+    """Judged from the configured text alone; names are never resolved."""
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _LOCAL_NETWORKS)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -64,10 +87,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
+# A prompt for the user's own server never goes through a proxy.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 class GatewayProvider:
-    """One remote lane. ``config`` is the agent's crew.toml table; a turn's
+    """One endpoint. ``config`` is the agent's crew.toml table; a turn's
     ``TurnRequest.options`` may carry the same keys and wins over it."""
 
     def __init__(self, name: str, config: dict | None = None):
@@ -108,13 +133,16 @@ class GatewayProvider:
         if not base:
             return Failure("unsupported", f"{self.name}: set base_url in crew.toml", None)
         url = urlparse(base)
-        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in _LOCAL_HOSTS):
+        local = self.name == "local"
+        near = _on_local_network(url.hostname) if local else url.hostname in _LOCAL_HOSTS
+        if url.scheme != "https" and not (url.scheme == "http" and near):
+            where = "localhost, private addresses and .local names" if local else "localhost"
             return Failure("unsupported", f"{self.name}: base_url must use https "
-                                          "(plain http is allowed only for localhost)", None)
-        if not env_name:
+                                          f"(plain http is allowed only for {where})", None)
+        if not env_name and not local:
             return Failure("unsupported", f"{self.name}: set api_key_env in crew.toml "
                                           "(the variable's name, not the key)", None)
-        if not _key(env_name, env):
+        if env_name and not _key(env_name, env):
             return Failure("auth", f"environment variable {env_name} is not set", None)
         if not model:
             return Failure("unsupported", f"{self.name}: needs an explicit model in crew.toml; "
@@ -127,6 +155,8 @@ class GatewayProvider:
         problem = self._problem(self.literal_key, self.base_url, self.api_key_env,
                                 self.model or "(set per agent)")
         host = urlparse(self.base_url).hostname if self.base_url else None
+        if self.name == "local":
+            return self._detect_local(problem, host)
         notes = [f"Remote and metered: each turn is billed by {self.label} to your account, "
                  "per use. This is not a subscription. Used only by agents you assign to it, "
                  "never as a fallback.",
@@ -141,6 +171,26 @@ class GatewayProvider:
             name=self.name, available=problem is None, binary=None, version=None,
             features={"noninteractive": True, "json_usage": True, "model_flag": True,
                       "effort_flag": True, "metered": True, "remote": True,
+                      "sends_mail": False, "capacity_report": False},
+            notes=notes)
+
+    def _detect_local(self, problem: Failure | None, host: str | None) -> ProviderStatus:
+        notes = ["Configured as your own model server. Tin Can Choir does not check who runs "
+                 "it or whether it bills per use.",
+                 f"Prompt text is sent to {host or 'the configured endpoint'}.",
+                 "Answers as plain text with no tools; its answer is delivered as its reply.",
+                 "Checked without contacting the server. Start it and load the model yourself."]
+        if self.api_key_env and urlparse(self.base_url or "").scheme == "http" \
+                and host not in _LOCAL_HOSTS:
+            notes.append("The API key is sent unencrypted over plain http.")
+        if host and not _on_local_network(host):
+            notes.append(f"Check where {host} runs and whether it bills per use.")
+        if problem:
+            notes.insert(0, f"Not ready: {problem.detail}.")
+        return ProviderStatus(
+            name=self.name, available=problem is None, binary=None, version=None,
+            features={"noninteractive": True, "json_usage": True, "model_flag": True,
+                      "effort_flag": True,
                       "sends_mail": False, "capacity_report": False},
             notes=notes)
 
@@ -167,16 +217,18 @@ class GatewayProvider:
         except Exception as exc:  # never let an exception carry the key upward
             return _fail("crash", f"{self.label}: {type(exc).__name__}: {exc}", key)
 
-    def _post(self, base: str, key: str, model: str, req: TurnRequest) -> TurnResult:
+    def _post(self, base: str, key: str | None, model: str, req: TurnRequest) -> TurnResult:
         data = json.dumps(self._body(model, req.prompt, req.effort)).encode()
-        request = urllib.request.Request(
-            f"{base}/chat/completions", data=data, method="POST",
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                     "Accept": "application/json",
-                     "User-Agent": f"{identity.COMMAND}/{__version__}"})
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   "User-Agent": f"{identity.COMMAND}/{__version__}"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        request = urllib.request.Request(f"{base}/chat/completions", data=data, method="POST",
+                                         headers=headers)
+        local = self.name == "local"
         # One attempt only. A 429 is reported, never retried here (agents decide).
         try:
-            with _OPENER.open(request, timeout=req.timeout_s) as resp:
+            with (_DIRECT if local else _OPENER).open(request, timeout=req.timeout_s) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
             with exc:
@@ -187,13 +239,17 @@ class GatewayProvider:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
                 return _fail("timeout", f"{self.label} gave no answer within {req.timeout_s}s",
                              key)
-            return _fail("crash", f"could not reach {self.label}: {exc.reason}", key)
+            where = f"{self.label} at {urlparse(base).hostname}" if local else self.label
+            return _fail("crash", f"could not reach {where}: {exc.reason}", key)
         try:
             obj = json.loads(raw)
             if isinstance(obj, dict) and obj.get("error"):
                 message = _error_text(obj)
                 return _fail(classify(message).kind, f"{self.label}: {message}", key)
-            text = obj["choices"][0]["message"].get("content") or ""
+            choice = obj["choices"][0]
+            text = choice["message"].get("content") or ""
+            if local:
+                text = _mark_unfinished(str(text), choice.get("finish_reason"))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return _fail("crash", f"{self.label} returned an unreadable response", key)
         # Usage is the gateway's own object, stored unchanged (shapes differ by
@@ -226,6 +282,16 @@ class GatewayProvider:
         if code in (400, 404):
             return _fail("unsupported", detail, key)
         return _fail("crash", detail, key)
+
+
+def _mark_unfinished(text: str, finish_reason) -> str:
+    """Pass on what the server reported about an answer it did not finish."""
+    if not text.strip():
+        return f"[choir: the server returned no answer text, finish_reason={finish_reason}]"
+    if finish_reason == "length":
+        return ("[choir: incomplete, the server stopped at its token limit, "
+                "finish_reason=length]\n\n" + text)
+    return text
 
 
 def _key(env_name: str | None, env: dict | None = None) -> str | None:

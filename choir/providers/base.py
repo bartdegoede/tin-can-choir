@@ -42,14 +42,14 @@ class ProviderStatus:
     available: bool
     binary: str | None
     version: str | None
-    features: dict[str, bool] = field(default_factory=dict)
+    features: dict[str, bool | None] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     def __post_init__(self):
-        # Local subscription lanes and the offline demo are neither metered nor
-        # remote; gateway adapters set both True explicitly (contract G2).
-        self.features.setdefault("metered", False)
-        self.features.setdefault("remote", False)
+        # A self-hosted label establishes neither server location nor billing.
+        default = None if self.name == "local" else False
+        self.features.setdefault("metered", default)
+        self.features.setdefault("remote", default)
 
 
 @dataclass
