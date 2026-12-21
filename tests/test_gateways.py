@@ -322,8 +322,8 @@ class LocalServer(GatewayCase):
     def test_detect_describes_access_without_a_call(self):
         st = self.local().detect()
         self.assertTrue(st.available, st.notes)
-        self.assertIs(st.features["metered"], False)
-        self.assertIs(st.features["remote"], False)
+        self.assertIsNone(st.features["metered"])
+        self.assertIsNone(st.features["remote"])
         text = " ".join(st.notes)
         self.assertIn("127.0.0.1", text)
         self.assertNotIn("billed by", text)

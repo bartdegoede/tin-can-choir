@@ -176,7 +176,7 @@ class GatewayProvider:
 
     def _detect_local(self, problem: Failure | None, host: str | None) -> ProviderStatus:
         notes = ["Configured as your own model server. Tin Can Choir does not check who runs "
-                 "it or whether it bills per use. It uses no subscription allowance.",
+                 "it or whether it bills per use.",
                  f"Prompt text is sent to {host or 'the configured endpoint'}.",
                  "Answers as plain text with no tools; its answer is delivered as its reply.",
                  "Checked without contacting the server. Start it and load the model yourself."]
@@ -184,14 +184,13 @@ class GatewayProvider:
                 and host not in _LOCAL_HOSTS:
             notes.append("The API key is sent unencrypted over plain http.")
         if host and not _on_local_network(host):
-            notes.append(f"{host} is not on this computer or a private network. Check whether "
-                         "that server bills per use.")
+            notes.append(f"Check where {host} runs and whether it bills per use.")
         if problem:
             notes.insert(0, f"Not ready: {problem.detail}.")
         return ProviderStatus(
             name=self.name, available=problem is None, binary=None, version=None,
             features={"noninteractive": True, "json_usage": True, "model_flag": True,
-                      "effort_flag": True, "metered": False, "remote": False,
+                      "effort_flag": True,
                       "sends_mail": False, "capacity_report": False},
             notes=notes)
 

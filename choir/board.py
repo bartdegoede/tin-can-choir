@@ -23,12 +23,14 @@ LANE_OFFLINE = "offline demo"
 LANE_OWN = "self-hosted (configured)"
 
 
-def lane_label(provider: str, features: dict | None) -> tuple[str, bool]:
-    """(label, metered) from a provider's detect() features; both default False."""
+def lane_label(provider: str, features: dict | None) -> tuple[str, bool | None]:
+    """Return the access label and billing status, or None for unverified billing."""
+    if provider == "local":
+        return LANE_OWN, None
     f = features or {}
     if f.get("metered") or f.get("remote"):
         return LANE_METERED, True
-    return {"offline": LANE_OFFLINE, "local": LANE_OWN}.get(provider, LANE_LOCAL), False
+    return (LANE_OFFLINE if provider == "offline" else LANE_LOCAL), False
 
 PRIME_RADIANT_CREDIT = {
     "text": '"Model Capabilities" by Prime Radiant',
@@ -230,6 +232,7 @@ def _agent(a: dict) -> str:
     offline = a["provider"] == "offline"
     provider = _PROVIDERS.get(a["provider"], a["provider"])
     default = "—" if offline else "Default"
+    model = a["model"] or ("None set" if a["model_source"] == "none set" else default)
     billing = ' <span class="meter">· remote, metered</span>' if a["metered"] else ""
     info = [f'<p>Messages in progress · {a["in_turn"]:,} &nbsp; Processed · {a["done"]:,}</p>']
     if a["running_turn"]:
@@ -249,7 +252,7 @@ def _agent(a: dict) -> str:
 <summary class="columns">
 <span class="name"><b>{_e(a['name'])}</b><small>{_e(provider)}{billing}</small></span>
 {_badge(a['state'])}
-<span class="model" data-label="Model"><span class="sr">Configured model </span>{_e(a['model'] or default)}</span>
+<span class="model" data-label="Model"><span class="sr">Configured model </span>{_e(model)}</span>
 <span class="effort" data-label="Effort"><span class="sr">Configured effort </span>{_e(a['effort'] or default)}</span>
 <span class="queue" data-label="Queued"><span class="sr">{a['unread']:,} unread</span><span aria-hidden="true">{a['unread']:,}</span></span>
 </summary><div class="extra">{''.join(info)}</div></details>"""

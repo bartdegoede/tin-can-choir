@@ -252,11 +252,11 @@ class Gateways(CliCase):
             self.assertEqual(a.options(), {"api_key_env": "K",
                                            "base_url": "https://example.invalid/v1"})
 
-    def test_local_crew_parses_and_is_not_metered(self):
+    def test_local_crew_parses_with_unknown_billing(self):
         from choir.crew import parse_crew
         a = parse_crew('[agents.h]\nprovider="local"\nmodel="m"\n'
                        'base_url="http://model-server.local:1234/v1"\n', Path(self.home)).agents["h"]
-        self.assertFalse(a.metered)
+        self.assertIsNone(a.metered)
         self.assertTrue(a.endpoint)
         self.assertEqual(a.options(), {"base_url": "http://model-server.local:1234/v1"})
 
@@ -324,7 +324,17 @@ class Gateways(CliCase):
             self.assertEqual(code, 0, (argv, err))
             self.assertNotIn("no per-use", out.lower(), argv)
         code, out, _ = run("providers", env=self.env)
-        self.assertIn("openrouter.ai is not on this computer or a private network", out)
+        self.assertIn("Check where openrouter.ai runs and whether it bills per use.", out)
+        for command in ("status", "capabilities", "providers"):
+            data = json.loads(run(command, "--json", env=self.env)[1])
+            if command == "status":
+                self.assertIsNone(data["agents"][0]["metered"])
+                continue
+            row = (data["agents"][0] if command == "capabilities" else
+                   next(r for r in data["providers"] if r["name"] == "local"))
+            self.assertIsNone(row["features"]["remote"])
+            self.assertIsNone(row["features"]["metered"])
+        self.assertIn("Unknown · metered, remote", run("capabilities", env=self.env)[1])
 
     def test_providers_checks_each_configured_endpoint(self):
         (Path(self.home) / "crew.toml").write_text(
@@ -345,9 +355,15 @@ class Gateways(CliCase):
         bare = crew[crew.index("bare"):]
         self.assertIn("not available", bare)
         self.assertIn("pass --model with each brief", bare)
-        self.assertIn("Settings are per agent", out[:out.index("Your crew:")])
+        summary = out.split("Your crew:")[0].split("\nlocal ")[1]
+        self.assertIn("1 of 2 ready", summary)
+        self.assertNotIn("set base_url", summary)
+        self.assertNotIn("not available", summary)
         code, out, err = run("providers", "--json", env=env)
         self.assertEqual(code, 0, err)
+        local = next(r for r in json.loads(out)["providers"] if r["name"] == "local")
+        self.assertTrue(local["available"])
+        self.assertNotIn("set base_url", str(local["notes"]))
         agents = {a["name"]: a for a in json.loads(out)["agents"]}
         self.assertTrue(agents["helper"]["available"])
         self.assertIn("The API key is sent unencrypted over plain http.", agents["helper"]["notes"])
@@ -358,6 +374,9 @@ class Gateways(CliCase):
         bare = next(l for l in out.splitlines() if l.strip().startswith("bare"))
         self.assertIn("model: none set", bare)
         self.assertNotIn("CLI default", bare)
+        html = Path(self.tmp.name) / "board.html"
+        self.assertEqual(run("board", "--html", str(html), env=env)[0], 0)
+        self.assertIn("Configured model </span>None set", html.read_text().split("<b>bare</b>")[1])
 
     def test_lane_label_comes_from_features(self):
         from choir.board import lane_label

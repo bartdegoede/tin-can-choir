@@ -35,8 +35,8 @@ class AgentConfig:
     extra: dict = field(default_factory=dict)
 
     @property
-    def metered(self) -> bool:
-        return self.provider in METERED_PROVIDERS
+    def metered(self) -> bool | None:
+        return None if self.provider == "local" else self.provider in METERED_PROVIDERS
 
     @property
     def endpoint(self) -> bool:

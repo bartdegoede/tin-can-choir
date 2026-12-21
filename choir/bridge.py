@@ -109,7 +109,7 @@ class Bridge:
         if own:
             lines.append(f"Self-hosted models: {own}. The user configured these as their own "
                          "model servers. Tin Can Choir does not check where they run or whether "
-                         "they bill. They use none of the subscription windows above. "
+                         "they bill. Check costs before delegating. "
                          "They see only the text you send and cannot open files. "
                          "Their quality is not measured here. Send self-contained tasks, state "
                          "every requirement and check the answer. Each reply starts another turn "

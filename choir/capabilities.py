@@ -223,7 +223,8 @@ def render_json(home, crew, provider_statuses, observed):
             "agent": _text(name), "provider": _text(provider), "lane": lane,
             "provider_available": available, "cli_detected": bool(_get(status, "binary"))
             if provider in VENDORS and status is not None else None,
-            "features": {k: v for k, v in features.items() if _id(k) and type(v) is bool},
+            "features": {k: v for k, v in features.items() if _id(k) and
+                         (type(v) is bool or v is None and k in ("metered", "remote"))},
             "capacity": capacity, "quota": pools.get(provider, {}), "observed": _facts(recent),
             "model": model,
             "model_source": "configured" if configured else
@@ -260,7 +261,7 @@ def _format(data):
         if row["cli_detected"] is not None:
             lines.append("  CLI " + ("detected" if row["cli_detected"] else "missing"))
         if row["features"]:
-            for flag, label in ((True, "Detected"), (False, "Unavailable")):
+            for flag, label in ((True, "Detected"), (False, "Unavailable"), (None, "Unknown")):
                 names = [k.replace("_", " ") for k, v in row["features"].items() if v is flag]
                 if names:
                     lines.append(f'  {label} · {", ".join(names)}')

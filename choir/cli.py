@@ -264,7 +264,12 @@ def cmd_providers(args):
     agents = _crew_agents(args)
     checked = _endpoint_statuses(agents)
     feats = _lane_features(agents, checked)
-    per_agent = {a.provider for a in agents.values() if a.endpoint}
+    for row in rows:
+        configured = [s for s in checked.values() if s.name == row.name]
+        if configured:
+            ready = sum(s.available for s in configured)
+            row.available = ready > 0
+            row.notes = [f"{ready} of {len(configured)} ready. See individual agent settings below."]
     if args.json:
         data = [r.__dict__ for r in rows]
         if agents:
@@ -277,8 +282,6 @@ def cmd_providers(args):
         _out(json.dumps(data, indent=2))
         return 0
     for s in rows:
-        if s.name in per_agent:
-            s.notes = [*(s.notes or []), "Settings are per agent: see Your crew below."]
         state = "available" if s.available else "not available"
         _out(f"{s.name:<11} {state}" + (f"  version {s.version}" if s.version else ""))
         _out(f"            access: {lane_label(s.name, s.features)[0]}")

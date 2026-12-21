@@ -175,12 +175,14 @@ Rules:
 - Plain `http` is accepted for loopback, private, link-local and shared
   (`100.64.0.0/10`) addresses and for names ending in `.local`. The check uses
   the configured text and does not resolve names. Proxy settings are ignored.
-- `metered` and `remote` are False. The label is "self-hosted (configured)". It
+- `metered` and `remote` are `null` (unknown). The label is "self-hosted (configured)". It
   describes the configuration, not who runs the server or what it costs. A
   `base_url` outside this computer and private networks gets a note to check
   whether that server bills per use.
 - `choir providers` checks each configured endpoint agent with its own settings
-  and lists the result and its notes under "Your crew". The JSON output adds
+  and lists the result and its notes under "Your crew". For configured endpoints
+  the provider summary is available if at least one agent is ready. These checks
+  do not contact the server. The JSON output adds
   `available` and `notes` to those agents. Key values are never shown.
 - If the server reports an empty answer or `finish_reason` of `length`, the reply
   starts with a bracketed note that says so. The turn is still `ok`, and the
