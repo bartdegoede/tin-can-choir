@@ -96,9 +96,7 @@ class Bridge:
                 state = ("paused" if a.name in held else "busy" if count.get("in_turn") else
                          "waiting" if count.get("unread") and limit and limit.full(live) else
                          "idle")
-                model = a.model or ("no model set, give one with --model" if a.endpoint
-                                    else "default")
-                out.append(f"{a.name} ({model}, {state}, {count.get('unread', 0)} queued)")
+                out.append(f"{a.name} ({a.model_label()}, {state}, {count.get('unread', 0)} queued)")
             return ", ".join(out)
 
         lines = ["Shared subscription windows. Each provider is one pool across its agents."]
@@ -121,7 +119,8 @@ class Bridge:
                          "they bill. Check costs before delegating. "
                          f"{shared}"
                          "They see only the text you send and cannot open files. "
-                         "Their quality is not measured here. Send self-contained tasks, state "
+                         "Upstream ratings may differ from a local variant. Compare memory for "
+                         "the same quantization. Send self-contained tasks, state "
                          "every requirement and check the answer. Each reply starts another turn "
                          "for you, so combine small tasks.")
         return "\n\n" + "\n".join(lines)
@@ -280,6 +279,7 @@ class Bridge:
             limit = self.crew.server_limit(name)
             share = {"sharing": limit.agents, "parallel": limit.parallel} if limit else {}
             turn = self.store.claim_wake(name, provider=agent.provider,
+                                         local_identity=agent.local_identity if agent.provider == "local" else None,
                                          lease_s=self.timeout_s + LEASE_MARGIN_S, **share)
             if turn is None:
                 continue

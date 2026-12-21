@@ -14,7 +14,7 @@ from . import quota
 from .crew import Crew
 from .identity import PRODUCT_NAME
 from .store import Store
-from .observations import model_history
+from .observations import LOCAL_FIELDS, model_history, variant_label
 
 NOT_REPORTED = "not reported by provider"
 LANE_METERED = "remote, metered (billed by the gateway)"
@@ -68,6 +68,8 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
             "name": name, "provider": a.provider, "metered": metered,
             "api_key_env": a.api_key_env if metered else None,   # the NAME only
             "model": requested.get("model", a.model),
+            **({k: getattr(running, k) for k in LOCAL_FIELDS if getattr(running, k)}
+               if running else a.local_identity()),
             "model_source": "assignment" if "model" in requested else
                             "crew.toml" if a.model else "none set" if a.endpoint else "CLI default",
             "effort": requested.get("effort", a.effort),
@@ -102,7 +104,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
                          "asked": [c.recipient for c in store.delegations(m.id, m.recipient)]}
                         for m in store.open_briefs()],
         "turns": [t.as_dict() for t in store.turns(limit=turns)],
-        "model_history": model_history((t.provider, t.model, t.state)
+        "model_history": model_history((t.provider, t.model, t.state, t.local_model, t.upstream_model, t.quantization)
                                       for t in store.turns(limit=100, states=("ok", "failed", "expired"))),
         "failures": [f.as_dict() for f in store.failures(limit=failures)],
         "late": store.events(limit=10, kind="late_complete"),
@@ -125,7 +127,7 @@ def observed(snap: dict) -> dict:
 def render_text(snap: dict) -> str:
     out = [f"{snap['product']} — agents in {snap['home']}/"]
     for a in snap["agents"]:
-        model = a["model"] or ("none set" if a["model_source"] == "none set" else "CLI default")
+        model = variant_label(a) or a["model"] or ("none set" if a["model_source"] == "none set" else "CLI default")
         line = f"  {a['name']:<14} {a['provider']:<10} {a['state']:<8} unread {a['unread']}"
         if a["in_turn"]:
             line += f", in turn {a['in_turn']}"
@@ -163,7 +165,8 @@ def render_text(snap: dict) -> str:
         out.append("Recent executions by reported model (up to 100 finished turns):")
         for row in snap["model_history"]:
             out.append(f"  {row['provider'] or 'unknown'} / {row['model'] or 'unreported'}"
-                       f"  ok {row['ok']}  failed {row['failed']}  expired {row['expired']}")
+                       + (f" ({variant_label(row)})" if row.get("local_model") else "")
+                       + f"  ok {row['ok']}  failed {row['failed']}  expired {row['expired']}")
     if snap["failures"]:
         out.append("Failures:")
         for f in snap["failures"][:5]:
@@ -236,7 +239,7 @@ def _agent(a: dict) -> str:
     offline = a["provider"] == "offline"
     provider = _PROVIDERS.get(a["provider"], a["provider"])
     default = "—" if offline else "Default"
-    model = a["model"] or ("None set" if a["model_source"] == "none set" else default)
+    model = variant_label(a) or a["model"] or ("None set" if a["model_source"] == "none set" else default)
     billing = ' <span class="meter">· remote, metered</span>' if a["metered"] else ""
     info = [f'<p>Messages in progress · {a["in_turn"]:,} &nbsp; Processed · {a["done"]:,}</p>']
     if a["running_turn"]:
@@ -282,6 +285,8 @@ def _attention(agents: list[dict]) -> str:
 def _turn(t: dict, lapsed: set[str]) -> str:
     state = "lease expired" if t["id"] in lapsed else t["state"]
     model = _e(t["model"] or _PROVIDERS.get(t["provider"], t["provider"]) or "Model not reported")
+    if t.get("local_model"):
+        model += " · " + _e(variant_label(t))
     count = len(t["message_ids"])
     ended = f'<p>Ended {_time(t["ended_at"])}</p>' if t["ended_at"] else ""
     return f"""<details class="turn" data-key="{_e(t['id'])}">

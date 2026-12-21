@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from . import quota
 from .crew import CREW_FILE, DB_FILE, ENDPOINT_PROVIDERS, METERED_PROVIDERS, load_crew
 from .identity import COMMAND
-from .observations import memory, token_counts
+from .observations import memory, token_counts, variant_label
 from .store import ChoirError, Store
 
 SITE = "https://primeradiant.com/model-capabilities/"
@@ -205,7 +205,9 @@ def render_json(home, crew, provider_statuses, observed):
         needs_model = provider in ENDPOINT_PROVIDERS and not configured
         candidate = configured or (None if needs_model else _get(recent, "model"))
         model = candidate if _id(candidate) else None
-        key = _match(sheet, provider, model)
+        upstream = _get(agent, "upstream_model") if provider == "local" else None
+        quantization = _get(agent, "quantization") if provider == "local" else None
+        key = _match(sheet, provider, upstream or model)
         available = _get(status, "available")
         if features.get("noninteractive") is False or needs_model:
             available = False
@@ -230,6 +232,7 @@ def render_json(home, crew, provider_statuses, observed):
             "model_source": "configured" if configured else
                             "none configured; pass --model with each brief" if needs_model else
                             "last observed" if model else "provider default",
+            "upstream_model": upstream, "quantization": quantization,
             "sheet_id": key, "evidence": sheet["models"].get(key),
         })
     notice = (f"{sheet['error']}. Run `{COMMAND} capabilities fetch` to download evidence."
@@ -252,7 +255,8 @@ def _format(data):
     if data.get("assessments"):
         lines.append("Recent project assessments (self-reported, untrusted). See choir work --id ID.")
         for item in data["assessments"]:
-            lines.append(_text(f'  {item["provider"]} · {item["model"]} · {item["task"]} · '
+            variant = f" ({variant_label(item)})" if item.get("local_model") else ""
+            lines.append(_text(f'  {item["provider"]} · {item["model"]}{variant} · {item["task"]} · '
                                f'{item["outcome"]} ({item["reporter"]}, {item["id"]})', 640))
     for row in data["agents"]:
         lines.append(f'\n{row["agent"]} · {row["provider"]} · {row["lane"]}')
@@ -272,6 +276,11 @@ def _format(data):
             continue
         lines.append(f'  {row["model"] or "unknown"} ({row["model_source"]}) · '
                      + (row["sheet_id"] or "no sheet match"))
+        if row["provider"] == "local":
+            lines.append(f'  Configured upstream model: {row["upstream_model"] or "unknown"} · '
+                         f'quantization: {row["quantization"] or "unknown"}')
+            if row["evidence"]:
+                lines.append("  Sheet ratings apply to the upstream model. Local performance can differ.")
         for key, value in (row["evidence"] or {}).items():
             lines.append(f"    {key} {json.dumps(value, ensure_ascii=False)}")
     return "\n".join(line for line in lines if line)

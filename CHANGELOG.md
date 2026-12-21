@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added optional upstream model and quantization labels for local agents. You can filter assessments by variant with `choir memory`.
 - Added `choir board --serve`, a read-only board that updates itself in the browser.
 - Added the `local` provider for OpenAI-compatible model servers on this computer or the local network.
 - Added a turn limit for each local model server. `local` agents on the same host take turns, and `[servers."HOST"]` can raise the limit with `parallel`.

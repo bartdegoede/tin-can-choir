@@ -69,7 +69,9 @@ def cmd_memory(args):
     from .observations import memory
     crew = _crew(args)
     with crew.store()._db() as db:
-        items = memory(db, task=args.task, model=args.model, agents=crew.agents.values())
+        items = memory(db, task=args.task, model=args.model, agents=crew.agents.values(),
+                       local_model=args.local_model, upstream_model=args.upstream_model,
+                       quantization=args.quantization)
     _out(json.dumps(items, indent=2))
 
 

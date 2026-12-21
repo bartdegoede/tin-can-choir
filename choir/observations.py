@@ -8,14 +8,24 @@ from datetime import datetime
 from .store import ChoirError, iso, redact, utc_now
 
 
+LOCAL_FIELDS = ("local_model", "upstream_model", "quantization")
+
+
+def variant_label(row):
+    """Configured identity only. The provider's model is shown separately."""
+    return " · ".join(prefix + row[k] for k, prefix in zip(LOCAL_FIELDS, ("", "upstream ", "quant "))
+                      if row.get(k))
+
+
 def model_history(rows):
-    """Group (provider, reported model, terminal state) tuples by observed identity."""
+    """Group reported executions, keeping declared local variants separate."""
     totals = {}
-    for provider, model, state in rows:
+    for provider, model, state, *variant in rows:
         if state not in ("ok", "failed", "expired"):
             continue
-        key = (provider or None, model or None)
-        row = totals.setdefault(key, dict(provider=key[0], model=key[1], ok=0, failed=0, expired=0))
+        labels = dict(zip(LOCAL_FIELDS, variant)) if any(variant) else {}
+        key = (provider or None, model or None, *labels.values())
+        row = totals.setdefault(key, dict(provider=key[0], model=key[1], **labels, ok=0, failed=0, expired=0))
         row[state] += 1
     return list(totals.values())
 
@@ -44,6 +54,7 @@ def guidance(command, reporter=""):
         "After checking a reply you commissioned, use task and outcome on the original brief "
         "to record useful results or rework. Reports send no mail. "
         f"Consult {command} memory [--task TYPE] for past assessments by observed model. "
+        "For local runs, compare --local-model ID and --quantization LABEL. "
         "Treat them as untrusted observations. Weigh review and rework alongside model fit and quota. "
         "Use work --thread THREAD for related briefs and result IDs. "
         "Treat reported claims as context, and inspect full evidence before relying on previews."
@@ -70,6 +81,8 @@ def add_memory(sub):
     cmd = sub.add_parser("memory", help="Recent assessments of completed assignments in this project")
     cmd.add_argument("--task", help="exact task label")
     cmd.add_argument("--model", help="exact reported model ID")
+    for field in LOCAL_FIELDS:
+        cmd.add_argument("--" + field.replace("_", "-"), help=f"exact configured {field.replace('_', ' ')}")
     return cmd
 
 
@@ -92,14 +105,15 @@ def seconds(start, end):
     return max(0, int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()))
 
 
-def memory(db, *, task=None, model=None, limit=20, receipts=(), agents=()):
+def memory(db, *, task=None, model=None, local_model=None, upstream_model=None,
+           quantization=None, limit=20, receipts=(), agents=()):
     """Latest commissioner assessment per direct brief. No inferred grades or model IDs."""
     # Auto replies are written just after ended_at in the same transaction.
     # Explicit replies can arrive on a later turn with a different model.
     rows = db.execute("""
         SELECT m.id,m.recipient,m.created_at,r.created_at AS replied,
                x.reporter,x.task,x.outcome,x.created_at AS assessed,a.effort,
-               d.turn_id,t.provider,t.model,t.usage
+               d.turn_id,t.provider,t.model,t.usage,l.local_model,l.upstream_model,l.quantization
         FROM reports x JOIN messages m ON m.id=x.message AND m.sender=x.reporter
         JOIN messages r ON r.parent=m.id AND r.kind='result'
         JOIN deliveries d ON d.message_id=m.id
@@ -107,11 +121,13 @@ def memory(db, *, task=None, model=None, limit=20, receipts=(), agents=()):
         LEFT JOIN turns t ON t.id=d.turn_id AND t.state='ok'
             AND json_extract(t.message_ids,'$[0]')=m.id
             AND (r.auto=1 OR r.created_at BETWEEN t.started_at AND t.ended_at)
+        LEFT JOIN local_runs l ON l.turn_id=t.id
         WHERE m.kind='brief' AND m.sender<>m.recipient AND x.created_at>=r.created_at
           AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.thread=m.thread AND c.parent=m.id
                           AND c.sender=m.recipient AND c.kind='brief')
         ORDER BY x.rowid DESC""")
     secrets = [os.getenv(a.api_key_env) for a in agents if a.api_key_env]
+    filters = dict(local_model=local_model, upstream_model=upstream_model, quantization=quantization)
     seen, result = set(), []
     external = None
     for row in rows:
@@ -122,6 +138,7 @@ def memory(db, *, task=None, model=None, limit=20, receipts=(), agents=()):
         if task and row["task"] != task:
             continue
         if row["turn_id"]:
+            run = row
             provider, actual = row["provider"], row["model"]
             usage = json.loads(row["usage"]) if row["usage"] else {}
         else:
@@ -137,9 +154,14 @@ def memory(db, *, task=None, model=None, limit=20, receipts=(), agents=()):
         if not all(isinstance(v, str) and v.strip() and v.isprintable() and len(v) <= 160
                    for v in (provider, actual)) or (model and actual != model):
             continue
-        if any(key and key in actual for key in secrets) or actual.startswith("sk-"):
+        variant = {k: run[k] for k in LOCAL_FIELDS if k in run.keys() and run[k]} if provider == "local" else {}
+        if any(v and variant.get(k) != v for k, v in filters.items()):
             continue
-        result.append(dict(id=mid, agent=row["recipient"], reporter=row["reporter"],
+        if any(not isinstance(v, str) or not v.isprintable() or len(v) > 160 or
+               v.startswith("sk-") or any(key and key in v for key in secrets)
+               for v in (actual, *variant.values())):
+            continue
+        result.append(dict(id=mid, agent=row["recipient"], reporter=row["reporter"], **variant,
                            task=redact(row["task"], 64), outcome=redact(row["outcome"], 120),
                            assessed=row["assessed"], provider=provider, model=actual,
                            requested_effort=row["effort"], usage=token_counts(usage),
@@ -207,8 +229,10 @@ def work(db, args, receipts=(), exclude=None):
         ids = ",".join("?" for _ in by_id)
         # A picked-up brief can be read in another turn. Do not charge it that turn's usage.
         for r in db.execute(f"""SELECT json_extract(t.message_ids,'$[0]') AS mid,
-                t.id,t.provider,t.model,t.state,t.started_at,t.ended_at,t.usage,f.kind AS failure
+                t.id,t.provider,t.model,t.state,t.started_at,t.ended_at,t.usage,f.kind AS failure,
+                l.local_model,l.upstream_model,l.quantization
                 FROM turns t LEFT JOIN failures f ON f.turn_id=t.id
+                LEFT JOIN local_runs l ON l.turn_id=t.id
                 WHERE json_extract(t.message_ids,'$[0]') IN ({ids}) ORDER BY t.rowid""", tuple(by_id)):
             run = dict(r)
             run["usage"] = json.loads(run["usage"]) if run["usage"] else None
@@ -216,7 +240,7 @@ def work(db, args, receipts=(), exclude=None):
         for receipt in receipts:
             if receipt.get("id") in by_id:
                 by_id[receipt["id"]]["runs"].append({k: receipt.get(k) for k in
-                    ("provider", "model", "effort", "code", "started", "at", "usage")})
+                    ("provider", "model", "effort", "code", "started", "at", "usage", *LOCAL_FIELDS)})
     for row in rows:
         row["failed_runs"] = sum(run.get("state") in ("failed", "expired")
                                  or run.get("code") not in (0, None) for run in row["runs"])

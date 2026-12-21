@@ -36,9 +36,16 @@ provider = "local"
 model = "vendor/model-id"
 base_url = "http://model-server.local:1234/v1"
 effort = "low"
+# Optional labels for this model
+# upstream_model = "vendor/original-model"
+# quantization = "Q4_K_M"
 ```
 
 `effort` is passed to the server as written. Accepted values depend on the server and model. Less reasoning is faster, and answers can be worse.
+
+Use the exact name the server accepts for `model`. If you know the original model, set `upstream_model` to its Prime Radiant ID or alias. The sheet describes the original model. Quantization can change the results. Leave unknown labels out.
+
+After reviewing a reply, [record an assessment](capabilities.md). Use `choir memory --local-model vendor/model-id --quantization Q4_K_M` to find comparable results.
 
 ## Check the local model
 
