@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import quota
-from .crew import CREW_FILE, DB_FILE, METERED_PROVIDERS, load_crew
+from .crew import CREW_FILE, DB_FILE, ENDPOINT_PROVIDERS, METERED_PROVIDERS, load_crew
 from .identity import COMMAND
 from .observations import memory, token_counts
 from .store import ChoirError, Store
@@ -197,15 +197,17 @@ def render_json(home, crew, provider_statuses, observed):
         remote = provider in METERED_PROVIDERS or features.get("metered")
         lane = ("remote, metered (billed by the gateway)" if remote else
                 "offline demo" if provider == "offline" else
-                "local model, no per-use billing" if provider == "local" else
+                "self-hosted (configured)" if provider == "local" else
                 "local subscription" if provider in VENDORS else "unknown provider")
         recent = observed.get(name, {})
         configured = _get(agent, "model")
-        candidate = configured or _get(recent, "model")
+        # An endpoint runs only the model its crew.toml or the brief names.
+        needs_model = provider in ENDPOINT_PROVIDERS and not configured
+        candidate = configured or (None if needs_model else _get(recent, "model"))
         model = candidate if _id(candidate) else None
         key = _match(sheet, provider, model)
         available = _get(status, "available")
-        if features.get("noninteractive") is False:
+        if features.get("noninteractive") is False or needs_model:
             available = False
         if remote:
             secret = os.environ.get(_get(agent, "api_key_env") or "")
@@ -224,7 +226,9 @@ def render_json(home, crew, provider_statuses, observed):
             "features": {k: v for k, v in features.items() if _id(k) and type(v) is bool},
             "capacity": capacity, "quota": pools.get(provider, {}), "observed": _facts(recent),
             "model": model,
-            "model_source": "configured" if configured else "last observed" if model else "provider default",
+            "model_source": "configured" if configured else
+                            "none configured; pass --model with each brief" if needs_model else
+                            "last observed" if model else "provider default",
             "sheet_id": key, "evidence": sheet["models"].get(key),
         })
     notice = (f"{sheet['error']}. Run `{COMMAND} capabilities fetch` to download evidence."

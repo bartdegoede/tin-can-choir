@@ -20,7 +20,7 @@ NOT_REPORTED = "not reported by provider"
 LANE_METERED = "remote, metered (billed by the gateway)"
 LANE_LOCAL = "local subscription"
 LANE_OFFLINE = "offline demo"
-LANE_OWN = "local model, no per-use billing"
+LANE_OWN = "self-hosted (configured)"
 
 
 def lane_label(provider: str, features: dict | None) -> tuple[str, bool]:
@@ -65,7 +65,7 @@ def snapshot(crew: Crew, store: Store, *, turns: int = 15, failures: int = 10,
             "api_key_env": a.api_key_env if metered else None,   # the NAME only
             "model": requested.get("model", a.model),
             "model_source": "assignment" if "model" in requested else
-                            "crew.toml" if a.model else "CLI default",
+                            "crew.toml" if a.model else "none set" if a.endpoint else "CLI default",
             "effort": requested.get("effort", a.effort),
             "requested": requested,
             "lane": lane,
@@ -119,7 +119,7 @@ def observed(snap: dict) -> dict:
 def render_text(snap: dict) -> str:
     out = [f"{snap['product']} — agents in {snap['home']}/"]
     for a in snap["agents"]:
-        model = a["model"] or "CLI default"
+        model = a["model"] or ("none set" if a["model_source"] == "none set" else "CLI default")
         line = f"  {a['name']:<14} {a['provider']:<10} {a['state']:<8} unread {a['unread']}"
         if a["in_turn"]:
             line += f", in turn {a['in_turn']}"

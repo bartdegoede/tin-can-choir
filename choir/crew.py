@@ -148,7 +148,7 @@ TEMPLATE_FOOTER = """
 # api_key_env = "OPENROUTER_API_KEY" # the variable's NAME (vercel: AI_GATEWAY_API_KEY)
 # base_url = "https://..."           # required for "gateway"; optional otherwise
 #
-# Your own model server (LM Studio, Ollama or similar). Text only, no per-use billing.
+# A model server you run (LM Studio, Ollama or similar). Text only.
 #
 # [agents.own-model]
 # provider = "local"

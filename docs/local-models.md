@@ -2,7 +2,7 @@
 
 In this example, Claude Code gives a writing task to a model on your own hardware, checks the result and replies to you. You need the Claude Code CLI with an active sign-in and an OpenAI-compatible model server.
 
-The lead uses your Claude Code allowance. The local model has no per-use billing.
+The lead uses your Claude Code allowance. The local model uses whatever your own server costs to run. Tin Can Choir does not check this.
 
 ## Start the model server
 

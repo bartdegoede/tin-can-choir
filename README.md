@@ -114,7 +114,7 @@ api_key_env = "OPENROUTER_API_KEY" # Environment variable name only.
 
 ### Local models
 
-A `local` agent sends text to a model server that you run, such as LM Studio or Ollama. The server can be on this computer or on your network. There is no per-use billing. Like gateway agents, it returns text and cannot open files, so include everything it needs in the request.
+A `local` agent sends text to a model server that you run, such as LM Studio or Ollama. The server can be on this computer or on your network. Tin Can Choir does not check where the server runs or whether it bills, and labels the agent `self-hosted (configured)`. Like gateway agents, it returns text and cannot open files, so include everything it needs in the request.
 
 ```toml
 [agents.helper]

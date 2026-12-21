@@ -6,8 +6,9 @@
 ``local``       the user's own model server; ``base_url`` required, key optional
 
 The first three are remote and metered, not subscription lanes: every turn is
-billed by the gateway to the user's own account. ``local`` has no per-use
-billing. All run only for an agent whose crew.toml names one
+billed by the gateway to the user's own account. ``local`` is whatever server
+the user configured; nothing here checks where it runs or whether it bills.
+All run only for an agent whose crew.toml names one
 deliberately, with an explicit ``model``. They are never a fallback for a
 local CLI, and nothing here picks a model.
 
@@ -174,13 +175,17 @@ class GatewayProvider:
             notes=notes)
 
     def _detect_local(self, problem: Failure | None, host: str | None) -> ProviderStatus:
-        notes = ["Your own model server. No per-use billing and no subscription allowance.",
+        notes = ["Configured as your own model server. Tin Can Choir does not check who runs "
+                 "it or whether it bills per use. It uses no subscription allowance.",
                  f"Prompt text is sent to {host or 'the configured endpoint'}.",
                  "Answers as plain text with no tools; its answer is delivered as its reply.",
                  "Checked without contacting the server. Start it and load the model yourself."]
         if self.api_key_env and urlparse(self.base_url or "").scheme == "http" \
                 and host not in _LOCAL_HOSTS:
             notes.append("The API key is sent unencrypted over plain http.")
+        if host and not _on_local_network(host):
+            notes.append(f"{host} is not on this computer or a private network. Check whether "
+                         "that server bills per use.")
         if problem:
             notes.insert(0, f"Not ready: {problem.detail}.")
         return ProviderStatus(

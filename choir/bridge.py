@@ -92,7 +92,9 @@ class Bridge:
                     continue
                 count = counts.get(a.name, {})
                 state = "paused" if a.name in held else "busy" if count.get("in_turn") else "idle"
-                out.append(f"{a.name} ({a.model or 'default'}, {state}, {count.get('unread', 0)} queued)")
+                model = a.model or ("no model set, give one with --model" if a.endpoint
+                                    else "default")
+                out.append(f"{a.name} ({model}, {state}, {count.get('unread', 0)} queued)")
             return ", ".join(out)
 
         lines = ["Shared subscription windows. Each provider is one pool across its agents."]
@@ -105,8 +107,10 @@ class Bridge:
                      "Scarcity does not authorize metered spending.")
         own = members("local")
         if own:
-            lines.append(f"Local models: {own}. They have no per-use cost and use no subscription "
-                         "allowance. They see only the text you send and cannot open files. "
+            lines.append(f"Self-hosted models: {own}. The user configured these as their own "
+                         "model servers. Tin Can Choir does not check where they run or whether "
+                         "they bill. They use none of the subscription windows above. "
+                         "They see only the text you send and cannot open files. "
                          "Their quality is not measured here. Send self-contained tasks, state "
                          "every requirement and check the answer. Each reply starts another turn "
                          "for you, so combine small tasks.")

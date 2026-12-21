@@ -133,23 +133,38 @@ def cmd_thread(args):
     return 0
 
 
-def _lane_features(agents) -> dict[str, dict]:
-    """ProviderStatus.features per agent, for the lane label in status and board.
-
-    Gateway detect() is local (no network, no key printed), so it runs for
-    each gateway agent. Local subscription CLIs are not executed here to keep
-    status instant; by contract their metered/remote features are False.
-    """
-    from .crew import METERED_PROVIDERS
+def _endpoint_statuses(agents) -> dict:
+    """detect() for each endpoint agent with its own settings. Endpoint detect()
+    is local: no network, and it names a key's variable, never the key."""
+    import dataclasses
     out = {}
     for name, a in agents.items():
-        if a.provider in METERED_PROVIDERS:
-            out[name] = dict(_detect(a.provider, _gateway_config(a)).features or {})
+        if not a.endpoint:
+            continue
+        s = _detect(a.provider, _gateway_config(a))
+        if not a.model and s.available:
+            # detect() checks the server settings; a turn also needs a model.
+            s = dataclasses.replace(s, available=False, notes=[
+                "Not ready: no model in crew.toml. Set one, or pass --model with each brief.",
+                *(s.notes or [])])
+        out[name] = s
+    return out
+
+
+def _lane_features(agents, statuses=None) -> dict[str, dict]:
+    """ProviderStatus.features per agent, for the lane label in status and board.
+
+    Local subscription CLIs are not executed here to keep status instant; by
+    contract their metered/remote features are False.
+    """
+    statuses = _endpoint_statuses(agents) if statuses is None else statuses
+    out = {}
+    for name, a in agents.items():
+        out[name] = dict(statuses[name].features or {}) if name in statuses else {}
+        if a.metered:
             # a gateway is remote and metered even if detect() could not run
             out[name].setdefault("metered", True)
             out[name].setdefault("remote", True)
-        else:
-            out[name] = {}
     return out
 
 
@@ -247,31 +262,41 @@ def cmd_providers(args):
     from .board import lane_label
     rows = [_detect(n) for n in _provider_names()]
     agents = _crew_agents(args)
+    checked = _endpoint_statuses(agents)
+    feats = _lane_features(agents, checked)
+    per_agent = {a.provider for a in agents.values() if a.endpoint}
     if args.json:
         data = [r.__dict__ for r in rows]
         if agents:
-            feats = _lane_features(agents)
             data = {"providers": data, "agents": [
                 {"name": a.name, "provider": a.provider,
                  "lane": lane_label(a.provider, feats[a.name])[0],
-                 "api_key_env": a.api_key_env} for a in agents.values()]}
+                 "api_key_env": a.api_key_env,
+                 **({"available": checked[a.name].available, "notes": checked[a.name].notes}
+                    if a.name in checked else {})} for a in agents.values()]}
         _out(json.dumps(data, indent=2))
         return 0
     for s in rows:
+        if s.name in per_agent:
+            s.notes = [*(s.notes or []), "Settings are per agent: see Your crew below."]
         state = "available" if s.available else "not available"
         _out(f"{s.name:<11} {state}" + (f"  version {s.version}" if s.version else ""))
         _out(f"            access: {lane_label(s.name, s.features)[0]}")
-        feats = [k for k, v in (s.features or {}).items() if v]
-        if feats:
-            _out(f"            features: {', '.join(feats)}")
+        flags = [k for k, v in (s.features or {}).items() if v]
+        if flags:
+            _out(f"            features: {', '.join(flags)}")
         for n in s.notes or []:
             _out(f"            - {n}")
     if agents:
-        feats = _lane_features(agents)
         _out("Your crew:")
         for a in agents.values():
             key = f"  key from ${a.api_key_env}" if a.api_key_env else ""
             _out(f"  {a.name:<14} {a.provider:<10} {lane_label(a.provider, feats[a.name])[0]}{key}")
+            if a.name in checked:
+                s = checked[a.name]
+                _out(f"                 {'available' if s.available else 'not available'}")
+                for n in s.notes or []:
+                    _out(f"                 - {n}")
     return 0
 
 

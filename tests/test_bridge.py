@@ -287,7 +287,26 @@ class NoGatewayFallback(unittest.TestCase):
         self.store.send("you", "lead", "second")
         self.bridge.run_until_quiet()
         self.assertIn("helper (vendor/own, idle, 0 queued)", seen[-1])
-        self.assertIn("no per-use cost", seen[-1])
+        self.assertIn("does not check where they run or whether they bill", seen[-1])
+        self.assertNotIn("no per-use", seen[-1])
+        # A remote URL is the user's choice; the lead is still not told it is free.
+        self.crew.agents["helper"].base_url = "https://openrouter.ai/api/v1"
+        self.store.send("you", "lead", "third")
+        self.bridge.run_until_quiet()
+        self.assertNotIn("no per-use", seen[-1])
+        self.assertNotIn("no cost", seen[-1])
+
+    def test_lead_is_told_a_local_model_needs_one_per_brief(self):
+        seen = []
+        self.bridge.provider_factory = lambda agent: FakeProvider(
+            lambda: self.store, lambda req, st: (seen.append(req.prompt),
+                                                 TurnResult(True, "ok", None, None))[1])
+        self.crew.agents["helper"] = AgentConfig("helper", "local",
+                                                 base_url="http://127.0.0.1:9/v1")
+        self.store.send("you", "lead", "first")
+        self.bridge.run_until_quiet()
+        self.assertIn("helper (no model set, give one with --model, idle, 0 queued)", seen[-1])
+        self.assertNotIn("helper (default", seen[-1])
 
     def test_requests_withhold_every_crew_key_name(self):
         self.crew.agents["lead"].api_key_env = "Z_KEY_NAME"   # add a second, out of order
