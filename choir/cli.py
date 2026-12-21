@@ -261,8 +261,14 @@ def _detect(name, config=None):
 def cmd_providers(args):
     from .board import lane_label
     rows = [_detect(n) for n in _provider_names()]
-    agents = _crew_agents(args)
+    crew = _crew_here(args)
+    agents = crew.agents if crew else {}
     checked = _endpoint_statuses(agents)
+    for name, s in checked.items():
+        if limit := crew.server_limit(name):
+            others = ", ".join(n for n in limit.agents if n != name)
+            s.notes = [*(s.notes or []), f"Runs {limit.pace()} on {limit.host}"
+                       + (f", shared with {others}." if others else ".")]
     feats = _lane_features(agents, checked)
     for row in rows:
         configured = [s for s in checked.values() if s.name == row.name]
@@ -303,12 +309,12 @@ def cmd_providers(args):
     return 0
 
 
-def _crew_agents(args):
-    """The crew's agents if there is a crew here; providers works without one."""
+def _crew_here(args):
+    """The crew if there is one here; providers works without one."""
     try:
-        return _crew(args).agents
+        return _crew(args)
     except ChoirError:
-        return {}
+        return None
 
 
 def cmd_capabilities(args):

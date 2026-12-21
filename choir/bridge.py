@@ -84,6 +84,7 @@ class Bridge:
                 quota.refresh_codex(crew)
         readings = quota.read(crew.home)
         counts, held = self.store.counts(), self.store.holds()
+        live = self.store.live_turns()
 
         def members(provider):
             out = []
@@ -91,7 +92,10 @@ class Bridge:
                 if a.provider != provider:
                     continue
                 count = counts.get(a.name, {})
-                state = "paused" if a.name in held else "busy" if count.get("in_turn") else "idle"
+                limit = crew.server_limit(a.name)
+                state = ("paused" if a.name in held else "busy" if count.get("in_turn") else
+                         "waiting" if count.get("unread") and limit and limit.full(live) else
+                         "idle")
                 model = a.model or ("no model set, give one with --model" if a.endpoint
                                     else "default")
                 out.append(f"{a.name} ({model}, {state}, {count.get('unread', 0)} queued)")
@@ -107,9 +111,15 @@ class Bridge:
                      "Scarcity does not authorize metered spending.")
         own = members("local")
         if own:
+            # No host names: this prompt goes to the lead's provider.
+            limits = {crew.server_limit(name) for name in crew.agents} - {None}
+            shared = "".join(f"{' and '.join(x.agents)} share a server that runs {x.pace()}. "
+                             for x in sorted(limits, key=lambda x: x.agents)
+                             if len(x.agents) > 1)
             lines.append(f"Self-hosted models: {own}. The user configured these as their own "
                          "model servers. Tin Can Choir does not check where they run or whether "
                          "they bill. Check costs before delegating. "
+                         f"{shared}"
                          "They see only the text you send and cannot open files. "
                          "Their quality is not measured here. Send self-contained tasks, state "
                          "every requirement and check the answer. Each reply starts another turn "
@@ -256,18 +266,21 @@ class Bridge:
 
     # -- the loop
     def tick(self) -> list[str]:
-        """Start a turn for every idle, unheld agent with unread mail. Returns agents woken."""
+        """Start a turn for every idle, unheld agent with unread mail, oldest message
+        first, while its model server has room. Returns agents woken."""
         self.store.expire_stale()
         woken = []
         waiting = self.store.has_unread()          # one local query
-        for name in sorted(waiting):
+        for name in waiting:
             with self._lock:
                 busy = name in self._threads and self._threads[name].is_alive()
             if busy:
                 continue
             agent = self.crew.agents[name]
+            limit = self.crew.server_limit(name)
+            share = {"sharing": limit.agents, "parallel": limit.parallel} if limit else {}
             turn = self.store.claim_wake(name, provider=agent.provider,
-                                         lease_s=self.timeout_s + LEASE_MARGIN_S)
+                                         lease_s=self.timeout_s + LEASE_MARGIN_S, **share)
             if turn is None:
                 continue
             self.on_event(f"wake {name} ({agent.provider}) turn {turn.id} with "
@@ -300,11 +313,13 @@ class Bridge:
         """`choir run --once`: work through what is waiting, then return."""
         started = 0
         while True:
+            # Checked first: a turn that ends during tick() may have left work to start.
+            busy = self.busy()
             woken = self.tick()
             started += len(woken)
             if started >= max_turns:
                 break
-            if not self.busy():
+            if not busy and not self.busy():
                 if not woken:
                     break
                 continue

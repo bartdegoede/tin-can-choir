@@ -502,11 +502,22 @@ class Store:
             return db.execute("SELECT COUNT(*) FROM deliveries WHERE recipient=? AND "
                               "state='unread'", (agent,)).fetchone()[0]
 
-    def has_unread(self) -> set[str]:
-        """Agents with unread mail. One cheap query; no provider involved."""
+    def has_unread(self) -> list[str]:
+        """Agents with unread mail, oldest message first. One cheap query; no
+        provider involved."""
         with self._db() as db:
-            rows = db.execute("SELECT DISTINCT recipient FROM deliveries WHERE state='unread'")
-            return {r[0] for r in rows} & set(self.agents)
+            rows = db.execute(
+                "SELECT d.recipient FROM deliveries d JOIN messages m ON m.id=d.message_id "
+                "WHERE d.state='unread' GROUP BY d.recipient "
+                "ORDER BY MIN(m.created_at), MIN(m.rowid)")
+            return [r[0] for r in rows if r[0] in self.agents]
+
+    def live_turns(self) -> set[str]:
+        """Agents with a running turn whose lease has not ended."""
+        with self._db() as db:
+            rows = db.execute("SELECT agent FROM turns WHERE state='running' AND lease_until > ?",
+                              (self.now(),))
+            return {r[0] for r in rows}
 
     def running_turn(self, agent: str) -> Turn | None:
         with self._db() as db:
@@ -522,8 +533,12 @@ class Store:
         return _turn(row)
 
     def claim_wake(self, agent: str, *, provider: str | None = None,
-                   lease_s: int = DEFAULT_LEASE_S) -> Turn | None:
-        """Rule 4: one brief or a batch of updates, or None."""
+                   lease_s: int = DEFAULT_LEASE_S, sharing: tuple[str, ...] = (),
+                   parallel: int | None = None) -> Turn | None:
+        """Rule 4: one brief or a batch of updates, or None.
+
+        With ``parallel``, also None while that many of the ``sharing`` agents
+        have a running turn. The mail stays unread."""
         if agent not in self.agents:
             self.resolve(agent)
         self.expire_stale()
@@ -533,6 +548,24 @@ class Store:
             if db.execute("SELECT 1 FROM turns WHERE agent=? AND state='running'",
                           (agent,)).fetchone():
                 return None
+            if parallel is not None:
+                marks = ",".join("?" * len(sharing))
+                running = db.execute("SELECT COUNT(*) FROM turns WHERE state='running' "
+                                     f"AND agent IN ({marks})", tuple(sharing)).fetchone()[0]
+                if running >= parallel:
+                    return None
+                # A slot may have opened after an older waiter was skipped. Check
+                # the queue again under the same write lock as the capacity check.
+                if len(sharing) > 1:
+                    first = db.execute(f"""
+                        SELECT d.recipient FROM deliveries d JOIN messages m ON m.id=d.message_id
+                        WHERE d.state='unread' AND d.recipient IN ({marks})
+                          AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.agent=d.recipient)
+                          AND NOT EXISTS (SELECT 1 FROM turns t
+                                          WHERE t.agent=d.recipient AND t.state='running')
+                        ORDER BY m.created_at,m.rowid LIMIT 1""", sharing).fetchone()
+                    if not first or first[0] != agent:
+                        return None
             rows = db.execute(
                 "SELECT d.message_id,m.kind FROM deliveries d JOIN messages m ON m.id=d.message_id "
                 "WHERE d.recipient=? AND d.state='unread' ORDER BY m.created_at, m.rowid",

@@ -139,6 +139,13 @@ effort = "low"                                # Optional. Accepted values depend
 
 Start the server and load the model yourself. Load it with enough context for the request, the model's reasoning and the answer. A server can drop part of a long request without reporting it. Compare the token counts in `choir work --id ID` with the context size you loaded.
 
+Local agents with the same host in `base_url` take turns, whatever the port. One turn runs at a time, and other requests wait in the inbox. If the server can handle more, raise the limit in `.choir/crew.toml`. Keep the quotes around the host name.
+
+```toml
+[servers."model-server.local"]
+parallel = 2
+```
+
 Claude Code and Codex agents see which local models are available and decide when to use them. Check the answers. Tin Can Choir does not measure their quality. See [a worked example](docs/local-models.md). If the server is unreachable twice, the agent pauses until you run `choir resume helper`.
 
 ## If a task stops
