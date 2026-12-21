@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-20)
 
 - Added optional upstream model and quantization labels for local agents. You can filter assessments by variant with `choir memory`.
 - Added `choir board --serve`, a read-only board that updates itself in the browser.

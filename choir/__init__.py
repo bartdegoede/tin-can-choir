@@ -8,4 +8,4 @@ if _sys.version_info < (3, 11):  # tomllib and newer typing need 3.11
         f"{_sys.version_info.major}.{_sys.version_info.minor}."
     )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
