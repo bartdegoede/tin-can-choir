@@ -87,9 +87,26 @@ IDs are stable, sortable, prefixed: `m_…` messages, `t_…` turns, `f_…` fai
 ## Bridge (bridge.py)
 
 `choir run [--once]` checks SQLite for messages. For each idle agent with unread
-work: `claim_wake` → build prompt (full bodies of the turn's messages plus how
-to reply) → `provider.run_turn(...)` → `complete_turn` / `fail_turn`. Agents run
-concurrently (one thread per busy agent), one turn per agent at a time.
+work, oldest message first: `claim_wake` → build prompt (full bodies of the
+turn's messages plus how to reply) → `provider.run_turn(...)` → `complete_turn`
+/ `fail_turn`. Agents run concurrently (one thread per busy agent), one turn per
+agent at a time.
+
+`local` agents with the same host in `base_url` also share a limit, one turn at
+a time unless `[servers."HOST"]` sets `parallel`.
+
+- Hosts are compared as lowercase text and never resolved, so a machine's name
+  and its IP address count as two. Ports are ignored. `localhost`, `127.0.0.1`
+  and `::1` are one host.
+- `claim_wake` counts the running turns in the transaction that starts a turn,
+  so separate `choir run` processes cannot exceed the limit.
+- While the server is full, mail stays unread and no timeout is running. The
+  board shows the agent as `waiting`.
+- The lead's planning line names the agents that share a server, not the host.
+- A turn left behind by a stopped `choir run` keeps its place until its lease
+  ends, 2 minutes after the turn timeout.
+- After a timeout, the server may still be working on the abandoned request.
+  The bridge cannot see this, or requests from other projects and apps.
 
 ## Provider interface (choir/providers/base.py)
 
