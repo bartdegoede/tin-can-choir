@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS turns(
     message_ids TEXT NOT NULL, started_at TEXT NOT NULL, lease_until TEXT NOT NULL,
     ended_at TEXT, provider TEXT, model TEXT, usage TEXT);
 CREATE INDEX IF NOT EXISTS turns_agent ON turns(agent, state);
+CREATE TABLE IF NOT EXISTS local_runs(
+    turn_id TEXT PRIMARY KEY REFERENCES turns(id), local_model TEXT NOT NULL,
+    upstream_model TEXT, quantization TEXT);
 CREATE TABLE IF NOT EXISTS failures(
     id TEXT PRIMARY KEY, turn_id TEXT, agent TEXT NOT NULL, kind TEXT NOT NULL,
     detail TEXT NOT NULL, reset_at TEXT, created_at TEXT NOT NULL);
@@ -181,6 +184,9 @@ class Turn:
     provider: str | None = None
     model: str | None = None
     usage: dict | None = None
+    local_model: str | None = None
+    upstream_model: str | None = None
+    quantization: str | None = None
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -220,11 +226,17 @@ def _msg(row: sqlite3.Row) -> Message:
         turn_id=row["turn_id"] if "turn_id" in keys else None)
 
 
+_TURN_SELECT = ("SELECT t.*,l.local_model,l.upstream_model,l.quantization FROM turns t "
+                "LEFT JOIN local_runs l ON l.turn_id=t.id ")
+
+
 def _turn(row: sqlite3.Row) -> Turn:
     return Turn(id=row["id"], agent=row["agent"], state=row["state"],
                 message_ids=json.loads(row["message_ids"]), started_at=row["started_at"],
                 lease_until=row["lease_until"], ended_at=row["ended_at"],
                 provider=row["provider"], model=row["model"],
+                local_model=row["local_model"], upstream_model=row["upstream_model"],
+                quantization=row["quantization"],
                 usage=json.loads(row["usage"]) if row["usage"] else None)
 
 
@@ -510,18 +522,19 @@ class Store:
 
     def running_turn(self, agent: str) -> Turn | None:
         with self._db() as db:
-            row = db.execute("SELECT * FROM turns WHERE agent=? AND state='running' "
+            row = db.execute(_TURN_SELECT + "WHERE agent=? AND state='running' "
                              "ORDER BY started_at DESC LIMIT 1", (agent,)).fetchone()
         return _turn(row) if row else None
 
     def get_turn(self, turn_id: str) -> Turn:
         with self._db() as db:
-            row = db.execute("SELECT * FROM turns WHERE id=?", (turn_id,)).fetchone()
+            row = db.execute(_TURN_SELECT + "WHERE id=?", (turn_id,)).fetchone()
         if not row:
             raise NotFound(f"No turn {turn_id}.")
         return _turn(row)
 
     def claim_wake(self, agent: str, *, provider: str | None = None,
+                   local_identity: Callable[[str | None], dict] | None = None,
                    lease_s: int = DEFAULT_LEASE_S) -> Turn | None:
         """Rule 4: one brief or a batch of updates, or None."""
         if agent not in self.agents:
@@ -552,6 +565,12 @@ class Store:
                        " provider) VALUES (?,?,?,?,?,?,?)",
                        (tid, agent, "running", json.dumps(ids), iso(now),
                         iso(now + timedelta(seconds=lease_s)), provider))
+            if local_identity:
+                identity = local_identity(selection(db, ids[0]).get("model"))
+                if identity:
+                    db.execute("INSERT INTO local_runs VALUES (?,?,?,?)",
+                               (tid, identity["local_model"], identity.get("upstream_model"),
+                                identity.get("quantization")))
             db.executemany("UPDATE deliveries SET state='in_turn', turn_id=? WHERE message_id=?",
                            [(tid, i) for i in ids])
             self._event(db, "wake", f"{len(ids)} message(s)", agent, tid)
@@ -579,7 +598,7 @@ class Store:
         """
         with self._tx() as db:
             self._expire(db)
-            row = db.execute("SELECT * FROM turns WHERE id=?", (turn_id,)).fetchone()
+            row = db.execute(_TURN_SELECT + "WHERE id=?", (turn_id,)).fetchone()
             if not row:
                 raise NotFound(f"No turn {turn_id}.")
             if row["state"] != "running":
@@ -633,7 +652,7 @@ class Store:
         if kind not in FAILURE_KINDS:
             kind = "crash"
         with self._tx() as db:
-            row = db.execute("SELECT * FROM turns WHERE id=?", (turn_id,)).fetchone()
+            row = db.execute(_TURN_SELECT + "WHERE id=?", (turn_id,)).fetchone()
             if not row:
                 raise NotFound(f"No turn {turn_id}.")
             if row["state"] != "running":
@@ -693,7 +712,7 @@ class Store:
 
     def _expire(self, db):
         expired = []
-        rows = db.execute("SELECT * FROM turns WHERE state='running' AND lease_until <= ?",
+        rows = db.execute(_TURN_SELECT + "WHERE state='running' AND lease_until <= ?",
                           (self.now(),)).fetchall()
         for row in rows:
             turn = _turn(row)
@@ -724,7 +743,7 @@ class Store:
     # -- reporting
     def turns(self, agent: str | None = None, limit: int = 20,
               states: Iterable[str] | None = None) -> list[Turn]:
-        sql, args = "SELECT * FROM turns WHERE 1=1 ", []
+        sql, args = _TURN_SELECT + "WHERE 1=1 ", []
         if agent:
             sql += "AND agent=? "
             args.append(agent)

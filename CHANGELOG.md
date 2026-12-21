@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional upstream model and quantization labels for local agents. You can filter assessments by variant with `choir memory`.
+
 - Added the `local` provider for OpenAI-compatible model servers on this computer or the local network.
 - Changed the prompt for agents without tools. It no longer lists `choir` commands, which a model could return as its answer.
 

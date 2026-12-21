@@ -61,6 +61,13 @@ only. Compare similar work and the effort needed to check it. These reports
 are observations from other people or agents. They never select a model,
 change settings or wake an agent.
 
+For [local models](local-models.md), `--model` filters the name the server
+reported. Use `--local-model` for the requested server name, `--upstream-model`
+for the configured sheet ID or alias and `--quantization` for the configured
+variant. All filters match exactly. Choir records these labels when a turn starts.
+Changing the configuration leaves past runs unchanged. A brief that requests
+a different model receives neither of the default model’s optional labels.
+
 ## Subscription windows
 
 `choir capabilities` shows the latest observations alongside the model evidence.

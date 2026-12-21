@@ -20,7 +20,8 @@ KNOWN_PROVIDERS = ("offline", "claude", "codex", "muse", "openrouter", "vercel",
 METERED_PROVIDERS = ("openrouter", "vercel", "gateway")
 # Reached over HTTP: text in, text out. These agents have no tools.
 ENDPOINT_PROVIDERS = METERED_PROVIDERS + ("local",)
-BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url")
+LOCAL_KEYS = ("upstream_model", "quantization")
+BASE_KEYS = ("provider", "model", "effort", "workdir", "api_key_env", "base_url") + LOCAL_KEYS
 
 
 @dataclass
@@ -33,6 +34,31 @@ class AgentConfig:
     api_key_env: str | None = None    # endpoints: NAME of the env var, never the key
     base_url: str | None = None       # endpoints: explicit URL
     extra: dict = field(default_factory=dict)
+    upstream_model: str | None = None
+    quantization: str | None = None
+
+    def local_identity(self, override=None):
+        """Snapshot the configured variant, never guessing from server or file names."""
+        if self.provider != "local":
+            return {}
+        model = override or self.model
+        if not model:
+            return {}
+        identity = {"local_model": model}
+        if model == self.model:
+            identity.update({k: getattr(self, k) for k in LOCAL_KEYS if getattr(self, k)})
+        return identity
+
+    def model_label(self):
+        if not self.model:
+            return "no model set, give one with --model" if self.endpoint else "default"
+        labels = [self.model]
+        if self.provider == "local":
+            if self.upstream_model:
+                labels.append(f"upstream {self.upstream_model}")
+            if self.quantization:
+                labels.append(f"quantization {self.quantization}")
+        return " · ".join(labels)
 
     @property
     def metered(self) -> bool | None:
@@ -100,6 +126,13 @@ def parse_crew(text: str, home: Path) -> Crew:
         for k in base:
             if not isinstance(base[k], str):
                 raise ChoirError(f"agents.{name}.{k} must be a string.")
+        for k in LOCAL_KEYS:
+            if k not in base:
+                continue
+            if base["provider"] != "local" or not base.get("model"):
+                raise ChoirError(f"agents.{name}.{k} requires a local agent with a configured model.")
+            if not re.fullmatch(r"[A-Za-z0-9_.:/+-]{1,160}", base[k]):
+                raise ChoirError(f"agents.{name}.{k} must be a short identifier.")
         secret_keys = [k for k in table if k.lower() in ("api_key", "apikey", "key")
                        or k.lower().endswith(("token", "secret", "password"))]
         if secret_keys:
@@ -154,6 +187,8 @@ TEMPLATE_FOOTER = """
 # provider = "local"
 # model = "vendor/model-name"        # as the server names it
 # base_url = "http://localhost:1234/v1"
+# upstream_model = "vendor/model-name"  # optional Prime Radiant ID or alias
+# quantization = "Q4_K_M"               # optional label for this served variant
 """
 
 
