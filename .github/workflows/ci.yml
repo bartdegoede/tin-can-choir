@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    name: test (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     # macOS capacity is limited. Keep one advisory job and require both Ubuntu jobs.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
