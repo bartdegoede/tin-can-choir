@@ -11,10 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    # GitHub is short of macOS arm64 runners. A job that never gets one is
-    # cancelled after about 15 minutes ("not acquired by Runner of type
-    # hosted"). Run one macOS job, the newest Python, and do not let it
-    # block: Ubuntu covers both Python versions.
+    # macOS capacity is limited. Keep one advisory job and require both Ubuntu jobs.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
